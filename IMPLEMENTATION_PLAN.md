@@ -22,15 +22,15 @@ At the end of each phase, update the **Progress Tracker** below.
 | 0c | Customer pages UI (mock data) | ✅ Done | 2026-12-24 | Login, Register, Book, My Appointments, AI Advisor (simulated "Preview data"), 404. UI kit extended (Input, PasswordInput, Textarea, Select, Alert, ErrorMessage, LoadingState, EmptyState, Modal, Tabs, Card). Mocks in `src/mocks/` (to be replaced by `src/api/` in Phases 5, 11, 14). No route guards yet (Phase 5). Lint + build pass; flows checked in headless Chrome at 1280/800/375 px, no console errors. |
 | 0b | Public frontend (Home + Services, mock data) | ✅ Done | 2026-12-24 | Home (8 sections) and Services pages, reusable UI/service components, 6 mock services in `src/data/services.js`, image fallback, `/book` & `/advisor` "coming soon" placeholders, 404 page. Lint + build pass; checked at 1366 px and 375 px (no horizontal overflow). Salon contact details are SAMPLE values in `src/data/salonInfo.js`. |
 | 1 | Backend foundation (ESM, Express app, health) | ✅ Done | 2026-12-24 | ES modules; `server.js` + `app.js` at backend root with `config/ routes/ controllers/ middleware/ models/ services/ utils/ scripts/`. helmet, CORS (exact `FRONTEND_URL`, credentials), JSON limit 10 KB, cookie-parser, express-rate-limit (300/15 min on `/api`), central error handler, 404 handler, `GET /api/health`. Scripts: `dev` (nodemon), `start`. User-approved deps: dotenv, nodemon, express-rate-limit. Checked without a DB: health 200, unknown route 404, bad JSON 400, 20 KB body 413, CORS + helmet headers. |
-| 2 | Database connection & config | 🟡 In progress | 2026-12-24 | Done: `config/env.js` (dotenv + Zod, prints names only), `config/db.js` (sanitizeFilter, strictQuery), server listens only after MongoDB connects; missing URI and unreachable DB both exit with clear messages. `backend/.env` created with empty values. Remaining: user adds `MONGODB_URI` → verify "MongoDB connected" + proxy check; `checkOrigin` middleware (moved to Phase 4 with cookies). |
+| 2 | Database connection & config | ✅ Done | 2026-12-24 | `config/env.js` (dotenv + Zod, prints names only), `config/db.js` (sanitizeFilter, strictQuery, autoIndex off), server listens only after MongoDB connects **and** `ensureIndexes()` succeeds. Verified against Atlas ("MongoDB connected", health shows database connected). `checkOrigin` middleware moved to Phase 4 (cookies). |
 | 3 | UI kit & layout | ⬜ Not started | | |
-| 4 | Auth — backend | ⬜ Not started | | |
+| 4 | Auth — backend | 🟡 Built, waiting on user | 2026-12-24 | Register/login/logout/me, bcrypt (10 rounds, 8 chars–72 bytes), JWT (HS256, `{sub}`, 7d) in HTTP-only `be_token` cookie (SameSite=Lax, Secure in prod), `requireAuth` (user + role from DB), `requireAdmin`/`requireCustomer`, `checkOrigin` (CSRF + JSON-only bodies), login/register rate limits, `npm run create-admin`. `JWT_SECRET` now required at startup. 58 integration checks pass on in-memory MongoDB; server starts on Atlas. Remaining: user fills `ADMIN_*` and runs `create-admin`, Postman checks. |
 | 5 | Auth — frontend | ⬜ Not started | | |
-| 6 | Services — backend | ⬜ Not started | | |
+| 6 | Services — backend | 🟡 In progress | 2026-12-24 | Done: all 4 models (User, Service, Slot, Appointment + partial unique index), public `GET /api/services` and `GET /api/services/:id` (active only, Zod-validated ID), `npm run seed` (6 services, idempotent, never deletes). Remaining: admin CRUD (needs Phase 4 auth). |
 | 7 | Services — frontend (public + admin) | ⬜ Not started | | |
-| 8 | Time utilities & slots — backend | ⬜ Not started | | |
+| 8 | Time utilities & slots — backend | 🟡 In progress | 2026-12-24 | Done: `utils/time.js` (IST ↔ UTC), public `GET /api/slots?date=YYYY-MM-DD` (active, future, unbooked), seed creates 30-min slots 10:00–18:00 IST for 7 days. Remaining: admin slot generation/toggle and `node --test` unit tests. |
 | 9 | Slots — admin frontend | ⬜ Not started | | |
-| 10 | Appointments — backend | ⬜ Not started | | |
+| 10 | Appointments — backend | ✅ Done | 2026-12-24 | `POST /api/appointments`, `GET /my`, `GET /:id`, `PATCH /:id/cancel` (customer only). Name/price from DB; strict body (only serviceId, slotId). Transaction + slot `lockVersion` + partial unique index → 409. 422 for inactive/past/non-30-min service or slot. Cancel: own, booked, future only; frees slot. `setSlotActive()` service (no route yet — Phase 9) shares the slot lock. `npm test` = concurrency test (needs `MONGODB_TEST_URI`, else skipped); passed 3/3 runs + 45 rule checks on in-memory replica set. Not yet run on Atlas test DB. |
 | 11 | Booking & My Appointments — frontend | ⬜ Not started | | |
 | 12 | Admin appointments & dashboard | ⬜ Not started | | |
 | 13 | AI Advisor — backend | ⬜ Not started | | |
@@ -125,7 +125,7 @@ Created project instructions and the root `.gitignore`. No application code.
   `utils/jwt.js`, `utils/cookies.js`.
 - Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`,
   `GET /api/auth/me`.
-- `scripts/seedAdmin.js` + `npm run seed:admin` (idempotent; reads `ADMIN_*`).
+- `scripts/createAdmin.js` + `npm run create-admin` (idempotent; reads `ADMIN_*`).
 
 **User action:** set `JWT_SECRET` and `ADMIN_*` in `backend/.env`.
 
@@ -135,7 +135,7 @@ Created project instructions and the root `.gitignore`. No application code.
 - [ ] Duplicate email → 409. Weak/invalid input → 400 with field errors.
 - [ ] Wrong password and unknown email return the same 401 message.
 - [ ] `/auth/me` with cookie → user; without → 401. Logout clears cookie.
-- [ ] `seed:admin` creates one admin; running it again does not duplicate.
+- [ ] `create-admin` creates one admin; running it again does not duplicate.
 - [ ] Password stored as bcrypt hash in Atlas.
 
 ---
@@ -215,13 +215,13 @@ Created project instructions and the root `.gitignore`. No application code.
 ## Phase 10 — Appointments (backend)
 **Build**
 - Appointment model **with the unique partial index**; `syncIndexes()` in development.
-- `POST /api/appointments`, `GET /api/appointments/mine`, `PATCH /api/appointments/:id/cancel`.
+- `POST /api/appointments`, `GET /api/appointments/my`, `GET /api/appointments/:id`, `PATCH /api/appointments/:id/cancel`.
 - Duplicate-key (11000) → 409 in `errorHandler`.
 - Update slot "available"/"booked" logic and block disabling/deleting booked slots.
 
 **Verify**
 - [ ] Index exists in Atlas (`slot_1`, unique, with partial filter).
-- [ ] Booking stores `serviceName`/`servicePrice` snapshots; later price edit doesn't change them.
+- [ ] Booking stores `serviceName`/`price` snapshots; later price edit doesn't change them.
 - [ ] Two quick identical booking requests (e.g. two terminals / `Promise.all`) → exactly one 201, one 409.
 - [ ] Cancelled slot can be booked again.
 - [ ] Customer B cannot see or cancel customer A's appointment (404).

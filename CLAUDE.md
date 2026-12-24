@@ -127,9 +127,8 @@ Notes:
 | `frontend/` | `npm run build` | Production build (must pass before a phase is done) |
 | `backend/` | `npm run dev` | Start API with `nodemon` (http://localhost:5000) |
 | `backend/` | `npm start` | Start API without watch |
-| `backend/` | `npm test` | Node built-in test runner |
-| `backend/` | `npm run seed:admin` | Create the admin user from env variables |
-| `backend/` | `npm run seed:services` | Insert sample services |
+| `backend/` | `npm test` | Node built-in test runner (DB tests need `MONGODB_TEST_URI`, else skipped) |
+| `backend/` | `npm run create-admin` | Create the admin user from `ADMIN_*` env variables |
+| `backend/` | `npm run seed` | Insert sample services + 7 days of slots (idempotent, never deletes) |
 
-(`dev` and `start` exist now. `test` and the `seed:*` scripts are added in later phases — see
-IMPLEMENTATION_PLAN.md.)
+(All of these exist now — see IMPLEMENTATION_PLAN.md for what each phase adds.)

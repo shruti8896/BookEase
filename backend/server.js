@@ -1,6 +1,7 @@
-// Entry point: connect to MongoDB first, then start the HTTP server.
+// Entry point: connect to MongoDB, build indexes, then start the HTTP server.
 import { env } from './config/env.js'
 import { connectDatabase, disconnectDatabase } from './config/db.js'
+import { ensureIndexes } from './models/index.js'
 import { app } from './app.js'
 
 async function startServer() {
@@ -10,6 +11,15 @@ async function startServer() {
     // Do not print the connection string — it contains the database password.
     console.error('❌ Could not connect to MongoDB:', error.message)
     console.error('   Check MONGODB_URI in backend/.env and your Atlas Network Access settings.')
+    process.exit(1)
+  }
+
+  // The double-booking index must exist before any booking request is accepted.
+  try {
+    await ensureIndexes()
+  } catch (error) {
+    console.error('❌ Could not create database indexes:', error.message)
+    await disconnectDatabase()
     process.exit(1)
   }
 

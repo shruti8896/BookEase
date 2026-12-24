@@ -358,7 +358,8 @@ Error:   { "success": false, "message": "Human readable message", "errors": [ { 
 | Method | Endpoint | Access | Notes |
 |---|---|---|---|
 | POST | `/api/appointments` | Customer | `{ serviceId, slotId }` → checks service active, slot enabled & future, then creates appointment with name/price snapshot. Duplicate-key error → **409** |
-| GET | `/api/appointments/mine` | Customer | Only the caller's appointments, newest first |
+| GET | `/api/appointments/my` | Customer | Only the caller's appointments, latest appointment time first |
+| GET | `/api/appointments/:id` | Customer | One of the caller's own appointments (others → 404) |
 | PATCH | `/api/appointments/:id/cancel` | Customer | Only own, only `booked`, only future |
 | GET | `/api/admin/appointments` | Admin | Filters: `?date=YYYY-MM-DD&status=booked`; includes customer name/phone |
 | PATCH | `/api/admin/appointments/:id/complete` | Admin | Only `booked` and `startAt` already passed |
@@ -400,7 +401,7 @@ Error:   { "success": false, "message": "Human readable message", "errors": [ { 
 | BR-10 | `completed` and `cancelled` are final states. | Controller checks current status |
 | BR-11 | Only admins manage services and slots. | `requireAuth` + `requireRole('admin')` middleware |
 | BR-12 | Public registration **always** creates `role: "customer"`. | Register controller sets role in code; Zod schema does not accept `role` |
-| BR-13 | Admin accounts are created only by a seed script using env variables. | `npm run seed:admin` |
+| BR-13 | Admin accounts are created only by a seed script using env variables. | `npm run create-admin` |
 | BR-14 | Services are deactivated, never deleted, so history stays valid. | No DELETE endpoint for services |
 | BR-15 | Appointments store `serviceName` and `servicePrice` at booking time. | Snapshot copied on create; never updated when service changes |
 | BR-16 | Salon timezone is Asia/Kolkata; all stored timestamps are UTC `Date`s. | `utils/time.js` converts IST date+time ↔ UTC (fixed +05:30 offset — India has no DST) |

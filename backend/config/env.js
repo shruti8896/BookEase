@@ -3,8 +3,13 @@
 //
 // Never log the values from this file — they contain secrets.
 
-import 'dotenv/config' // loads variables from backend/.env into process.env
+import { fileURLToPath } from 'node:url'
+import dotenv from 'dotenv'
 import { z } from 'zod'
+
+// Load backend/.env no matter which folder the command is run from.
+// Variables that are already set (e.g. on Render) are NOT overwritten. A missing file is fine.
+dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)), quiet: true })
 
 // Empty strings in .env (e.g. "OPENAI_API_KEY=") are treated as "not set".
 const optionalText = z
@@ -28,8 +33,13 @@ const envSchema = z.object({
     .url('FRONTEND_URL must be a full URL such as http://localhost:5173')
     .transform((url) => url.replace(/\/+$/, '')),
 
-  // Needed later (authentication / AI phases) — optional at startup.
-  JWT_SECRET: optionalText,
+  // Signs login tokens. Required: login cannot work without it.
+  JWT_SECRET: z
+    .string({ error: 'JWT_SECRET is missing. Add a long random string to backend/.env' })
+    .trim()
+    .min(32, 'JWT_SECRET must be at least 32 characters long'),
+
+  // Needed later (AI phase) — optional at startup.
   OPENAI_API_KEY: optionalText,
   OPENAI_MODEL: optionalText,
 })

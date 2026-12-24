@@ -55,8 +55,9 @@ They override every other document. If a task would break a rule, stop and ask t
   that returns only `id, name, email, phone, role`.
 - Login returns the **same** error (`401 Invalid email or password`) for unknown email and wrong
   password.
-- JWT signed with `JWT_SECRET`, algorithm `HS256`, expiry `JWT_EXPIRES_IN` (7d). Payload only
-  `{ sub, role }` — no personal data. Verify with `algorithms: ["HS256"]`.
+- JWT signed with `JWT_SECRET`, algorithm `HS256`, expiry 7 days (`JWT_EXPIRES_IN` in
+  `backend/constants.js`). Payload only `{ sub }` (the user ID) — no role, no personal data. Verify
+  with `algorithms: ["HS256"]`.
 - JWT is stored **only** in an HTTP-only cookie:
   - name `be_token`, `httpOnly: true`, `sameSite: "lax"`, `secure: true` in production, `path: "/"`,
     `maxAge` = 7 days.
@@ -65,7 +66,7 @@ They override every other document. If a task would break a rule, stop and ask t
 - `requireAuth` re-loads the user from the database on every request and uses the **database role**,
   not the role inside the token.
 - All `/api` routes have a general rate limit (300 requests per 15 minutes per IP). Login and register
-  get a stricter limit (e.g. 10 attempts per 15 minutes per IP). Both use `express-rate-limit`
+  get stricter limits (login: 10 failed attempts per 15 minutes; register: 10 per hour, per IP). Both use `express-rate-limit`
   (`backend/middleware/rateLimiter.js`).
 
 ## 4. Authorization
@@ -74,7 +75,9 @@ They override every other document. If a task would break a rule, stop and ask t
   backend. Frontend guards are cosmetic only.
 - **Public registration always creates `role: "customer"`.** The register Zod schema is `.strict()` and
   does not contain `role`; the controller sets the role in code.
-- Admin accounts are created only by `npm run seed:admin` using `ADMIN_*` env variables. There is no
+- Admin accounts are created only by `npm run create-admin` using `ADMIN_*` env variables (admin
+  password 12–72 characters). The script never promotes an existing customer and never overwrites an
+  existing admin's password. There is no
   API to change a user's role.
 - Customers can access **only their own** appointments: every query includes
   `customer: req.user.id`. Accessing someone else's appointment returns 404 (do not reveal it exists).
@@ -98,16 +101,18 @@ They override every other document. If a task would break a rule, stop and ask t
 ## 6. Data integrity
 
 - Double bookings are prevented by the **unique partial index** on `Appointment.slot` (see
-  ARCHITECTURE.md §4.4). Code checks alone are not enough.
+  ARCHITECTURE.md §4.4). Code checks alone are not enough. Bookings and slot changes run in a
+  transaction that locks the slot document (ARCHITECTURE.md §4.7).
 - MongoDB duplicate-key errors (code `11000`) are converted to `409` with a safe message.
-- Appointments keep `serviceName` and `servicePrice` snapshots; services are deactivated, never deleted.
+- Appointments keep `serviceName` and `price` snapshots; services are deactivated, never deleted.
 - Status changes follow the lifecycle `booked → completed | cancelled`; final states never change.
 
 ## 7. HTTP and browser security
 
 - `helmet()` enabled with defaults.
 - `cors({ origin: FRONTEND_URL, credentials: true })` — never `origin: "*"` with credentials.
-- `checkOrigin` middleware rejects non-GET requests whose `Origin` does not match `FRONTEND_URL` (CSRF).
+- `checkOrigin` middleware rejects non-GET requests whose `Origin` does not match `FRONTEND_URL` or
+  that say `Sec-Fetch-Site: cross-site` (CSRF), and request bodies that are not JSON (415).
 - GET requests never change data.
 - `app.disable("x-powered-by")` (helmet does this) and `app.set("trust proxy", 1)` in production.
 - Frontend: never use `dangerouslySetInnerHTML`. Render all user and AI text as plain text (React

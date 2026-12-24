@@ -137,11 +137,10 @@ backend/
 │   ├── appointmentSchemas.js
 │   └── aiSchemas.js
 ├── middleware/
-│   ├── requireAuth.js  # reads cookie, verifies JWT, loads user → req.user
-│   ├── requireRole.js  # requireRole("admin")
+│   ├── auth.js         # requireAuth (cookie → JWT → user from DB), requireRole, requireAdmin, requireCustomer
 │   ├── validate.js     # validate({ body, query, params }) using Zod
-│   ├── checkOrigin.js  # CSRF protection for state-changing requests
-│   ├── rateLimiter.js  # express-rate-limit limiters (general API, login, AI)
+│   ├── checkOrigin.js  # CSRF: non-GET must come from FRONTEND_URL; bodies must be JSON
+│   ├── rateLimiter.js  # apiLimiter, loginLimiter, registerLimiter (+ AI later)
 │   ├── notFound.js
 │   └── errorHandler.js
 ├── controllers/
@@ -160,18 +159,25 @@ backend/
 │   ├── adminRoutes.js            # all /api/admin/* (requireAuth + requireRole("admin") once)
 │   └── aiRoutes.js
 ├── services/
+│   ├── slotAvailability.js       # findAvailableSlots(dateKey) for GET /api/slots
+│   ├── bookingService.js         # bookAppointment(), cancelAppointment(), slot lock + transaction
+│   ├── slotService.js            # setSlotActive() — admin slot on/off, same slot lock
 │   └── aiAdvisor.js              # prompt building, OpenAI call, output validation
 ├── utils/
 │   ├── ApiError.js               # class ApiError extends Error { statusCode, errors }
-│   ├── jwt.js                    # signToken(), verifyToken()
-│   ├── cookies.js                # setAuthCookie(), clearAuthCookie()
+│   ├── jwt.js                    # signToken(userId), verifyToken() — HS256 only
+│   ├── authCookie.js             # setAuthCookie(), clearAuthCookie(), readAuthCookie()
+│   ├── password.js               # hashPassword(), checkPassword() (bcryptjs, 10 rounds)
+│   ├── publicUser.js             # toPublicUser() — the only user fields sent to the browser
 │   └── time.js                   # IST ↔ UTC helpers
 ├── scripts/
-│   ├── seedAdmin.js
-│   └── seedServices.js
-└── tests/                        # node --test
-    ├── time.test.js
-    └── aiAdvisor.test.js
+│   ├── createAdmin.js            # npm run create-admin (ONLY way to create an admin)
+│   ├── seed.js                   # npm run seed (services + slots)
+│   └── seedData.js
+└── tests/                        # npm test (node --test); DB tests use MONGODB_TEST_URI
+    ├── booking.concurrency.test.js
+    ├── time.test.js              # (planned)
+    └── aiAdvisor.test.js         # (planned)
 ```
 
 ### 3.1 Request lifecycle
@@ -205,59 +211,92 @@ Express 5 automatically forwards errors thrown in `async` handlers to the error 
 
 ## 4. Database models (MongoDB + Mongoose)
 
-All schemas use `{ timestamps: true }`. All `Date` fields are UTC.
+Implemented in `backend/models/` (import them from `models/index.js`). All schemas use
+`{ timestamps: true }` (createdAt/updatedAt). All `Date` fields are UTC.
 
 ### 4.1 User
 | Field | Type | Notes |
 |---|---|---|
 | name | String | required, trim, 2–60 |
-| email | String | required, unique, lowercase, trim |
-| phone | String | required, 10-digit Indian mobile |
-| passwordHash | String | required, `select: false` |
+| email | String | required, **unique index**, lowercase, trim |
+| phone | String | required, 10-digit Indian mobile (`/^[6-9]\d{9}$/`) |
+| passwordHash | String | required, `select: false`; also removed by `toJSON` |
 | role | String | `customer` \| `admin`, default `customer` |
 
 ### 4.2 Service
 | Field | Type | Notes |
 |---|---|---|
-| name | String | required, trim, 2–80, unique (collation case-insensitive) |
+| name | String | required, trim, 2–80, **unique** (the seed script matches by name) |
 | description | String | required, max 500 |
-| category | String | `Hair`, `Skin`, `Nails`, `Makeup`, `Spa`, `Other` |
-| price | Number | integer rupees ≥ 1 |
-| isActive | Boolean | default `true` |
+| price | Number | required, **non-negative integer** rupees |
+| durationMinutes | Number | fixed at 30 (min = max = `SLOT_MINUTES`) |
+| imageUrl | String | placeholder image URL |
+| isActive | Boolean | default `true` — services are deactivated, never deleted |
 
-No duration field — every service is `SLOT_MINUTES = 30`. Services are never hard-deleted.
+Index: `{ isActive: 1, name: 1 }`.
 
 ### 4.3 Slot
 | Field | Type | Notes |
 |---|---|---|
-| startAt | Date | UTC, unique, on :00 or :30 IST |
-| endAt | Date | startAt + 30 min |
-| dateKey | String | IST date `YYYY-MM-DD`, indexed |
-| isEnabled | Boolean | default `true` |
+| startAt | Date | UTC, **unique index** |
+| endAt | Date | must be exactly startAt + 30 min |
+| isActive | Boolean | default `true` (admin can switch a slot off) |
+| lockVersion | Number | +1 by every booking / slot change inside a transaction (see §4.7) |
 
-"Available" is computed: enabled + future + no active appointment.
+Index: `{ isActive: 1, startAt: 1 }`. "Available" is computed, never stored:
+active + starts in the future + no booked/completed appointment
+(`services/slotAvailability.js → findAvailableSlots(dateKey)`).
 
 ### 4.4 Appointment
 | Field | Type | Notes |
 |---|---|---|
-| customer | ObjectId → User | required |
-| service | ObjectId → Service | required |
-| slot | ObjectId → Slot | required |
+| customerId | ObjectId → User | required |
+| serviceId | ObjectId → Service | required |
+| slotId | ObjectId → Slot | required |
 | serviceName | String | snapshot at booking |
-| servicePrice | Number | snapshot at booking |
-| startAt / endAt | Date | copied from slot (UTC) |
-| status | String | `booked` \| `completed` \| `cancelled` |
-| cancelledBy | String | `customer` \| `admin` (optional) |
-| cancelledAt / completedAt | Date | optional |
+| price | Number | snapshot at booking (integer rupees) |
+| status | String | `booked` \| `completed` \| `cancelled`, default `booked` |
+| cancelledAt | Date | set when cancelled |
 
-**Double-booking index (critical):**
+Allowed status changes (`ALLOWED_STATUS_CHANGES` in `constants.js`): `booked → completed | cancelled`.
+`completed` and `cancelled` are final.
+
+**Double-booking index (critical)** — name `unique_active_booking_per_slot`:
 ```
-{ slot: 1 }  unique: true,
+{ slotId: 1 }  unique: true,
 partialFilterExpression: { status: { $in: ["booked", "completed"] } }
 ```
-Requires MongoDB 6.0+ (Atlas free tier qualifies). Other indexes: `{ customer: 1, startAt: -1 }`,
-`{ startAt: 1, status: 1 }`. In development, call `Model.syncIndexes()` once at startup so the index is
-guaranteed to exist; verify it in Atlas.
+Other indexes: `{ customerId: 1, createdAt: -1 }`, `{ status: 1, createdAt: -1 }`.
+
+### 4.7 Booking and concurrency (`services/bookingService.js`)
+`POST /api/appointments` accepts only `{ serviceId, slotId }`. Customer ID comes from the cookie;
+`serviceName` and `price` from the database.
+1. Service must exist, be active and be 30 minutes → else **422**.
+2. In a **transaction**, `lockSlot()` bumps `lockVersion` on the slot, but only if it is active and
+   starts in the future → else **422**. The slot must be exactly 30 minutes → else 422.
+3. Insert the appointment in the same transaction. A second active booking for the slot breaks the
+   partial unique index → duplicate key 11000 → **409**.
+
+Every operation that changes a slot (`setSlotActive()` now; admin slot edits later) must also call
+`lockSlot()` inside `runInTransaction()`. Two transactions writing the same slot document cannot
+both commit (MongoDB write conflict → one is retried), so "slot switched off" and "slot booked" can
+never both succeed. Transactions need a replica set — Atlas always is one.
+
+Cancel (`PATCH /api/appointments/:id/cancel`): own appointment only (else 404), status must be
+`booked` and the slot in the future (else **409**). The update is conditional on `status: "booked"`,
+so a simultaneous complete/cancel cannot both apply. Cancelled appointments leave the partial index,
+so the slot is immediately bookable again.
+
+### 4.5 Index creation
+Mongoose `autoIndex` is **off**. `ensureIndexes()` (`models/index.js`) runs `createIndexes()` for
+every model and then verifies the double-booking index exists. `server.js` calls it after connecting
+and **before** `app.listen()`; the seed script calls it too. `createIndexes()` never drops indexes or
+data.
+
+### 4.6 Query safety
+`sanitizeFilter` is on, so operators written in code must be wrapped:
+`Slot.find({ startAt: mongoose.trusted({ $gte: from }) })`. Untrusted operator objects from requests
+are neutralised (and Zod rejects them earlier anyway).
 
 ---
 
@@ -305,7 +344,7 @@ Full endpoint list: [docs/PROJECT_PLAN.md §6](docs/PROJECT_PLAN.md#6-rest-api-e
 Frontend                         Backend
 POST /api/auth/login  ───────►   Zod validate { email, password }
                                  find user (+passwordHash) → bcrypt.compare
-                                 signToken({ sub: user.id, role: user.role }, 7d)
+                                 signToken(user.id)  → payload { sub }, 7d
                        ◄───────  Set-Cookie: be_token=<jwt>; HttpOnly; Secure*; SameSite=Lax; Path=/; Max-Age=7d
                                  body: { success, data: { user } }   ← no token in body
 AuthContext.setUser(user)
@@ -322,7 +361,7 @@ requireAuth:
   read req.cookies.be_token → missing? 401
   verifyToken → invalid/expired? 401
   User.findById(payload.sub) → missing? 401      (role is taken from DB, not trusted from token)
-  req.user = { id, role, name, email }
+  req.user = toPublicUser(user) → { id, name, email, phone, role }
 requireRole("admin"): req.user.role !== "admin" → 403
 ```
 
@@ -335,8 +374,12 @@ a spinner instead of redirecting.
 
 ### 6.5 CSRF protection
 - `SameSite=Lax` blocks the cookie on cross-site POST/PATCH/DELETE.
-- `checkOrigin` middleware: for non-GET requests, the `Origin` header must equal `FRONTEND_URL`, else 403.
-- All state-changing endpoints require `Content-Type: application/json`.
+- `checkOrigin` middleware: for non-GET requests, an `Origin` header that is not exactly
+  `FRONTEND_URL`, or `Sec-Fetch-Site: cross-site`, → 403. Requests with no `Origin` (Postman, curl)
+  are allowed: they cannot carry a browser visitor's cookie.
+- Requests that have a body must be `Content-Type: application/json` (else 415). Logout has no body.
+- Login: 10 failed attempts / 15 min / IP. Register: 10 attempts / hour / IP. Auth responses are
+  `Cache-Control: no-store`.
 - GET requests never change data.
 
 ---
@@ -379,8 +422,10 @@ and phone are **never** sent to OpenAI. The AI has no access to booking function
 ## 8. Time handling
 
 - `SALON_TIMEZONE = "Asia/Kolkata"`, offset fixed at +05:30 (no DST).
-- `utils/time.js` exports: `istToUtc(dateKey, "HH:mm")`, `utcToDateKey(date)`, `todayDateKeyIST()`,
-  `istDayRangeUtc(dateKey)` (start/end of that IST day in UTC), `isOnHalfHour(date)`.
+- `backend/utils/time.js` exports: `istToUtc(dateKey, "HH:mm")`, `utcToDateKeyIST(date)`,
+  `todayDateKeyIST()`, `addDaysToDateKey()`, `istDayRangeUtc(dateKey)` (start/end of that IST day in
+  UTC), `isValidDateKey()`, `addMinutes()`, `timeToMinutes()`, `minutesToTime()`.
+- Salon hours for generated slots: `OPENING_TIME = "10:00"`, `CLOSING_TIME = "18:00"` (`backend/constants.js`).
 - Never use `new Date().getHours()`/`setHours()` on the server — Render runs in UTC.
 - Frontend formats with `Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", ... })`.
 
@@ -416,10 +461,11 @@ NODE_ENV=development
 OPENAI_API_KEY=
 OPENAI_MODEL=
 ```
-Loaded with `dotenv` and checked by `config/env.js` (Zod). Only `MONGODB_URI` and `FRONTEND_URL` are
-required at startup; `JWT_SECRET` and `OPENAI_*` become required in their phases.
-Added in later phases (empty in `.env.example`): `JWT_EXPIRES_IN=7d` (Phase 4) and
-`ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (Phase 4, admin seed script).
+Also `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (read only by `npm run create-admin`) and the
+optional `MONGODB_TEST_URI` (separate test database for `npm test`; name must contain `test`).
+Loaded with `dotenv` and checked by `config/env.js` (Zod). Required at startup: `MONGODB_URI`,
+`FRONTEND_URL` and `JWT_SECRET` (at least 32 characters). `OPENAI_*` becomes required in the AI
+phase. The token lifetime (7 days) is the constant `JWT_EXPIRES_IN` in `backend/constants.js`.
 
 **frontend/.env.example**
 ```
