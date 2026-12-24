@@ -116,70 +116,70 @@ frontend/
 
 ```
 backend/
-├── package.json            # "type": "module"
-├── .env.example
-└── src/
-    ├── server.js           # connect DB, then app.listen(PORT)
-    ├── app.js              # create express app, global middleware, mount routes, error handler
-    ├── config/
-    │   ├── env.js          # reads process.env, checks required vars exist, exports config object
-    │   └── db.js           # mongoose.connect()
-    ├── constants.js        # SLOT_MINUTES = 30, SALON_TIMEZONE, ROLES, STATUSES, CATEGORIES
-    ├── models/
-    │   ├── User.js
-    │   ├── Service.js
-    │   ├── Slot.js
-    │   └── Appointment.js
-    ├── schemas/            # Zod schemas, one file per resource
-    │   ├── authSchemas.js
-    │   ├── serviceSchemas.js
-    │   ├── slotSchemas.js
-    │   ├── appointmentSchemas.js
-    │   └── aiSchemas.js
-    ├── middleware/
-    │   ├── requireAuth.js  # reads cookie, verifies JWT, loads user → req.user
-    │   ├── requireRole.js  # requireRole("admin")
-    │   ├── validate.js     # validate({ body, query, params }) using Zod
-    │   ├── checkOrigin.js  # CSRF protection for state-changing requests
-    │   ├── rateLimit.js    # tiny in-memory limiter (Map)
-    │   ├── notFound.js
-    │   └── errorHandler.js
-    ├── controllers/
-    │   ├── authController.js
-    │   ├── serviceController.js
-    │   ├── slotController.js
-    │   ├── appointmentController.js
-    │   ├── adminController.js        # dashboard
-    │   └── aiController.js
-    ├── routes/
-    │   ├── index.js                  # mounts everything under /api
-    │   ├── authRoutes.js
-    │   ├── serviceRoutes.js
-    │   ├── slotRoutes.js
-    │   ├── appointmentRoutes.js
-    │   ├── adminRoutes.js            # all /api/admin/* (requireAuth + requireRole("admin") once)
-    │   └── aiRoutes.js
-    ├── services/
-    │   └── aiAdvisor.js              # prompt building, OpenAI call, output validation
-    ├── utils/
-    │   ├── ApiError.js               # class ApiError extends Error { statusCode, errors }
-    │   ├── jwt.js                    # signToken(), verifyToken()
-    │   ├── cookies.js                # setAuthCookie(), clearAuthCookie()
-    │   └── time.js                   # IST ↔ UTC helpers
-    ├── scripts/
-    │   ├── seedAdmin.js
-    │   └── seedServices.js
-    └── tests/                        # node --test
-        ├── time.test.js
-        └── aiAdvisor.test.js
+├── package.json            # "type": "module"; scripts: dev (nodemon), start (node)
+├── .env.example            # committed — variable names, secrets left empty
+├── .env                    # NOT committed — real values, filled in by the user
+├── server.js           # connect DB first, then app.listen(PORT)
+├── app.js              # create express app, global middleware, mount routes, error handler
+├── config/
+│   ├── env.js          # reads process.env, checks required vars exist, exports config object
+│   └── db.js           # mongoose.connect()
+├── constants.js        # SLOT_MINUTES = 30, SALON_TIMEZONE, ROLES, STATUSES, CATEGORIES
+├── models/
+│   ├── User.js
+│   ├── Service.js
+│   ├── Slot.js
+│   └── Appointment.js
+├── schemas/            # Zod schemas, one file per resource
+│   ├── authSchemas.js
+│   ├── serviceSchemas.js
+│   ├── slotSchemas.js
+│   ├── appointmentSchemas.js
+│   └── aiSchemas.js
+├── middleware/
+│   ├── requireAuth.js  # reads cookie, verifies JWT, loads user → req.user
+│   ├── requireRole.js  # requireRole("admin")
+│   ├── validate.js     # validate({ body, query, params }) using Zod
+│   ├── checkOrigin.js  # CSRF protection for state-changing requests
+│   ├── rateLimiter.js  # express-rate-limit limiters (general API, login, AI)
+│   ├── notFound.js
+│   └── errorHandler.js
+├── controllers/
+│   ├── authController.js
+│   ├── serviceController.js
+│   ├── slotController.js
+│   ├── appointmentController.js
+│   ├── adminController.js        # dashboard
+│   └── aiController.js
+├── routes/
+│   ├── index.js                  # mounts everything under /api
+│   ├── authRoutes.js
+│   ├── serviceRoutes.js
+│   ├── slotRoutes.js
+│   ├── appointmentRoutes.js
+│   ├── adminRoutes.js            # all /api/admin/* (requireAuth + requireRole("admin") once)
+│   └── aiRoutes.js
+├── services/
+│   └── aiAdvisor.js              # prompt building, OpenAI call, output validation
+├── utils/
+│   ├── ApiError.js               # class ApiError extends Error { statusCode, errors }
+│   ├── jwt.js                    # signToken(), verifyToken()
+│   ├── cookies.js                # setAuthCookie(), clearAuthCookie()
+│   └── time.js                   # IST ↔ UTC helpers
+├── scripts/
+│   ├── seedAdmin.js
+│   └── seedServices.js
+└── tests/                        # node --test
+    ├── time.test.js
+    └── aiAdvisor.test.js
 ```
 
 ### 3.1 Request lifecycle
 
 ```
 Request
-  → helmet() → cors() → express.json({ limit: "10kb" }) → cookieParser()
-  → checkOrigin (non-GET only)
+  → helmet() → cors({ origin: FRONTEND_URL }) → express.json({ limit: "10kb" }) → cookieParser()
+  → apiLimiter (all /api routes) → checkOrigin (non-GET only)
   → router  →  [requireAuth] → [requireRole] → validate(zodSchema) → controller
   → controller uses models / services, throws ApiError on problems
   → response { success: true, data }
@@ -335,7 +335,7 @@ a spinner instead of redirecting.
 
 ### 6.5 CSRF protection
 - `SameSite=Lax` blocks the cookie on cross-site POST/PATCH/DELETE.
-- `checkOrigin` middleware: for non-GET requests, the `Origin` header must equal `CLIENT_URL`, else 403.
+- `checkOrigin` middleware: for non-GET requests, the `Origin` header must equal `FRONTEND_URL`, else 403.
 - All state-changing endpoints require `Content-Type: application/json`.
 - GET requests never change data.
 
@@ -397,7 +397,7 @@ and phone are **never** sent to OpenAI. The AI has no access to booking function
 Backend production settings:
 - `app.set("trust proxy", 1)` (behind Render's proxy).
 - `NODE_ENV=production` → cookies `Secure`, generic error messages, no stack traces.
-- `CLIENT_URL` = the Vercel URL (used by CORS and `checkOrigin`).
+- `FRONTEND_URL` = the Vercel URL (used by CORS and `checkOrigin`).
 - Render free tier sleeps when idle; the first request can take 30–60 s — frontend shows a friendly
   loading message.
 
@@ -406,20 +406,20 @@ instructions and never creates paid resources.
 
 ### 9.1 Environment variables
 
-**backend/.env.example**
+**backend/.env.example** (current)
 ```
-NODE_ENV=development
 PORT=5000
-CLIENT_URL=http://localhost:5173
 MONGODB_URI=
 JWT_SECRET=
-JWT_EXPIRES_IN=7d
+FRONTEND_URL=http://localhost:5173
+NODE_ENV=development
 OPENAI_API_KEY=
 OPENAI_MODEL=
-ADMIN_NAME=
-ADMIN_EMAIL=
-ADMIN_PASSWORD=
 ```
+Loaded with `dotenv` and checked by `config/env.js` (Zod). Only `MONGODB_URI` and `FRONTEND_URL` are
+required at startup; `JWT_SECRET` and `OPENAI_*` become required in their phases.
+Added in later phases (empty in `.env.example`): `JWT_EXPIRES_IN=7d` (Phase 4) and
+`ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (Phase 4, admin seed script).
 
 **frontend/.env.example**
 ```

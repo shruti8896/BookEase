@@ -21,8 +21,8 @@ At the end of each phase, update the **Progress Tracker** below.
 | 0 | Frontend foundation (Tailwind, router, cleanup) | ✅ Done | 2026-12-24 | Tailwind v4, React Router, Lucide, fonts, theme tokens, Vite proxy, .env.example. Vite boilerplate deleted (with approval). Axios deferred to Phase 5. |
 | 0c | Customer pages UI (mock data) | ✅ Done | 2026-12-24 | Login, Register, Book, My Appointments, AI Advisor (simulated "Preview data"), 404. UI kit extended (Input, PasswordInput, Textarea, Select, Alert, ErrorMessage, LoadingState, EmptyState, Modal, Tabs, Card). Mocks in `src/mocks/` (to be replaced by `src/api/` in Phases 5, 11, 14). No route guards yet (Phase 5). Lint + build pass; flows checked in headless Chrome at 1280/800/375 px, no console errors. |
 | 0b | Public frontend (Home + Services, mock data) | ✅ Done | 2026-12-24 | Home (8 sections) and Services pages, reusable UI/service components, 6 mock services in `src/data/services.js`, image fallback, `/book` & `/advisor` "coming soon" placeholders, 404 page. Lint + build pass; checked at 1366 px and 375 px (no horizontal overflow). Salon contact details are SAMPLE values in `src/data/salonInfo.js`. |
-| 1 | Backend foundation (ESM, Express app, health) | ⬜ Not started | | |
-| 2 | Database connection & config | ⬜ Not started | | |
+| 1 | Backend foundation (ESM, Express app, health) | ✅ Done | 2026-12-24 | ES modules; `server.js` + `app.js` at backend root with `config/ routes/ controllers/ middleware/ models/ services/ utils/ scripts/`. helmet, CORS (exact `FRONTEND_URL`, credentials), JSON limit 10 KB, cookie-parser, express-rate-limit (300/15 min on `/api`), central error handler, 404 handler, `GET /api/health`. Scripts: `dev` (nodemon), `start`. User-approved deps: dotenv, nodemon, express-rate-limit. Checked without a DB: health 200, unknown route 404, bad JSON 400, 20 KB body 413, CORS + helmet headers. |
+| 2 | Database connection & config | 🟡 In progress | 2026-12-24 | Done: `config/env.js` (dotenv + Zod, prints names only), `config/db.js` (sanitizeFilter, strictQuery), server listens only after MongoDB connects; missing URI and unreachable DB both exit with clear messages. `backend/.env` created with empty values. Remaining: user adds `MONGODB_URI` → verify "MongoDB connected" + proxy check; `checkOrigin` middleware (moved to Phase 4 with cookies). |
 | 3 | UI kit & layout | ⬜ Not started | | |
 | 4 | Auth — backend | ⬜ Not started | | |
 | 5 | Auth — frontend | ⬜ Not started | | |
@@ -69,9 +69,9 @@ Created project instructions and the root `.gitignore`. No application code.
 ## Phase 1 — Backend foundation
 **Build**
 - Set `"type": "module"` in `backend/package.json`; add scripts:
-  `dev` (`node --watch --env-file-if-exists=.env src/server.js`), `start`, `test` (`node --test`).
-- Install `helmet`, `cors`, `cookie-parser`.
-- Create `src/app.js`, `src/server.js`, `utils/ApiError.js`, `middleware/notFound.js`,
+  `dev` (`nodemon server.js`), `start` (`node server.js`); `test` (`node --test`) when tests exist.
+- Install `helmet`, `cors`, `cookie-parser`, `dotenv`, `express-rate-limit`; dev: `nodemon`.
+- Create `app.js`, `server.js`, `utils/ApiError.js`, `middleware/notFound.js`,
   `middleware/errorHandler.js`, `routes/index.js`.
 - `GET /api/health` → `{ success: true, data: { status: "ok" } }`.
 - Add `backend/.env.example` (all variables from ARCHITECTURE.md §9.1, secrets empty).

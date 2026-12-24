@@ -48,12 +48,13 @@ explaining why it is needed:
 
 | Project | Runtime dependencies | Dev dependencies |
 |---|---|---|
-| backend | `express`, `mongoose`, `zod`, `bcryptjs`, `jsonwebtoken`, `cookie-parser`, `helmet`, `cors`, `openai` | — |
+| backend | `express`, `mongoose`, `zod`, `bcryptjs`, `jsonwebtoken`, `cookie-parser`, `helmet`, `cors`, `dotenv`, `express-rate-limit`, `openai` | `nodemon` |
 | frontend | `react`, `react-dom`, `react-router`, `axios`, `lucide-react` | `tailwindcss`, `@tailwindcss/vite`, existing Vite/ESLint packages |
 
 Notes:
-- Node.js v24 is used. Load env files with Node's built-in `--env-file-if-exists=.env` (no `dotenv`)
-  and auto-restart with `node --watch` (no `nodemon`).
+- Node.js v24 is used. The backend loads `backend/.env` with `dotenv` (imported once in
+  `config/env.js`) and restarts in development with `nodemon` (`npm run dev`).
+- Rate limiting uses `express-rate-limit` (`backend/middleware/rateLimiter.js`).
 - Tests use Node's built-in test runner (`node --test`) — no Jest/Mocha.
 
 ## 4. Engineering rules
@@ -71,7 +72,8 @@ Notes:
 ### Backend
 6. ES modules only (`"type": "module"`, `import`/`export`, include `.js` in relative imports).
 7. Structure: `routes → middleware → controllers → models`. Business logic that is shared or complex
-   (time conversion, AI) goes in `src/services/` or `src/utils/`.
+   (time conversion, AI) goes in `backend/services/` or `backend/utils/`. Backend folders live at the
+   root of `backend/` (no `src/` folder); `server.js` connects to MongoDB, then starts `app.js`.
 8. Validate **every** incoming body, query and params with Zod before using it.
 9. REST only, JSON only, response shape `{ success, data }` / `{ success, message, errors }`.
 10. Authentication and role checks are enforced **on the backend** for every protected route.
@@ -123,10 +125,11 @@ Notes:
 | `frontend/` | `npm run dev` | Start Vite dev server (http://localhost:5173) |
 | `frontend/` | `npm run lint` | ESLint |
 | `frontend/` | `npm run build` | Production build (must pass before a phase is done) |
-| `backend/` | `npm run dev` | Start API with `node --watch` (http://localhost:5000) |
+| `backend/` | `npm run dev` | Start API with `nodemon` (http://localhost:5000) |
 | `backend/` | `npm start` | Start API without watch |
 | `backend/` | `npm test` | Node built-in test runner |
 | `backend/` | `npm run seed:admin` | Create the admin user from env variables |
 | `backend/` | `npm run seed:services` | Insert sample services |
 
-(Backend scripts are added in Phase 1 — see IMPLEMENTATION_PLAN.md.)
+(`dev` and `start` exist now. `test` and the `seed:*` scripts are added in later phases — see
+IMPLEMENTATION_PLAN.md.)
