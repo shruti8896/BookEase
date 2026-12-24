@@ -12,7 +12,8 @@ import LoadingState from '../components/ui/LoadingState.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import AppointmentCard from '../components/appointments/AppointmentCard.jsx'
 import { formatDateIST, formatTimeIST } from '../utils/format.js'
-import { cancelMyAppointment, fetchMyAppointments } from '../mocks/mockAppointments.js'
+import { cancelAppointment, fetchMyAppointments } from '../api/appointmentsApi.js'
+import { getErrorMessage, getErrorStatus } from '../api/errors.js'
 
 const TABS = [
   { id: 'upcoming', label: 'Upcoming' },
@@ -40,7 +41,7 @@ function MyAppointmentsPage() {
   const [cancelError, setCancelError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
 
-  // Load appointments on first visit and whenever "Try again" is clicked.
+  // Load appointments on first visit, on "Try again" and after a cancellation.
   useEffect(() => {
     let isCurrent = true
     fetchMyAppointments()
@@ -62,6 +63,11 @@ function MyAppointmentsPage() {
     setReloadCount((count) => count + 1)
   }
 
+  // Re-fetch quietly (keeps the current list on screen while loading).
+  function refreshAppointments() {
+    setReloadCount((count) => count + 1)
+  }
+
   function openCancelDialog(appointment) {
     setCancelError('')
     setSuccessMessage('')
@@ -73,21 +79,26 @@ function MyAppointmentsPage() {
   }
 
   async function confirmCancel() {
+    if (isCancelling) return // ignore double clicks
     setIsCancelling(true)
     setCancelError('')
+    let shouldRefresh = true
     try {
-      const updated = await cancelMyAppointment(appointmentToCancel.id)
-      const allAppointments = [...appointments.upcoming, ...appointments.previous].map((item) =>
-        item.id === updated.id ? updated : item,
+      const updated = await cancelAppointment(appointmentToCancel.id)
+      setSuccessMessage(
+        `Your ${updated.serviceName} appointment has been cancelled. The time slot is now free for other guests.`,
       )
-      setAppointments(splitAppointments(allAppointments))
-      setSuccessMessage(`Your ${updated.serviceName} appointment has been cancelled.`)
       setAppointmentToCancel(null)
     } catch (error) {
-      setCancelError(error.message)
+      // 409: no longer cancellable (already cancelled, completed or started). 404: not found.
+      // Network/server errors: keep the list as it is so the user can simply try again.
+      const status = getErrorStatus(error)
+      setCancelError(getErrorMessage(error, 'We couldn’t cancel this appointment. Please try again.'))
+      shouldRefresh = status === 409 || status === 404
     } finally {
       setIsCancelling(false)
     }
+    if (shouldRefresh) refreshAppointments() // show the latest statuses from the server
   }
 
   const visibleAppointments = appointments[activeTab]
@@ -102,10 +113,6 @@ function MyAppointmentsPage() {
       />
 
       <Container className="pb-16 sm:pb-24">
-        <Alert tone="info" title="Preview mode" className="mb-8">
-          These appointments are sample data. Changes are kept only until you reload the page.
-        </Alert>
-
         {successMessage && (
           <Alert tone="success" className="mb-6">
             {successMessage}
@@ -154,7 +161,7 @@ function MyAppointmentsPage() {
                 <li key={appointment.id}>
                   <AppointmentCard
                     appointment={appointment}
-                    canCancel={activeTab === 'upcoming'}
+                    canCancel={appointment.canCancel}
                     onCancel={openCancelDialog}
                   />
                 </li>

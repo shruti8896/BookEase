@@ -47,7 +47,8 @@ frontend/
     ├── App.jsx              # All <Routes>
     ├── index.css            # @import "tailwindcss"; @theme tokens from STYLE.md
     ├── api/
-    │   ├── client.js        # the ONLY axios instance
+    │   ├── client.js        # the ONLY axios instance + request() that returns body.data
+    │   ├── errors.js        # getErrorMessage(), getFieldErrors(), getErrorStatus()
     │   ├── authApi.js
     │   ├── servicesApi.js
     │   ├── slotsApi.js
@@ -55,13 +56,19 @@ frontend/
     │   ├── adminApi.js
     │   └── aiApi.js
     ├── context/
-    │   └── AuthContext.jsx  # user, loading, login(), register(), logout()
+    │   ├── AuthContext.js   # createContext()
+    │   └── AuthProvider.jsx # user, isLoading, login(), register(), logout(), refreshUser()
     ├── hooks/
-    │   └── useAuth.js       # shortcut for useContext(AuthContext)
+    │   ├── useAuth.js       # shortcut for useContext(AuthContext)
+    │   ├── useServices.js   # loads GET /services with loading/error state
+    │   ├── useAdminData.js  # load/reload helper for admin pages (loading, error, data)
+    │   └── useLogout.js     # go home first, then log out (navbar + admin header)
     ├── components/
-    │   ├── layout/          # Navbar, Footer, PageLayout, AdminLayout
+    │   ├── layout/          # Navbar, Footer, PageLayout (public pages)
+    │   ├── admin/           # AdminLayout (sidebar + header), AdminSidebar, StatCard, AppointmentsTable,
+    │   │                    # AppointmentActionModal, ServiceFormModal, SlotList, CreateSlotsForm
     │   ├── ui/              # Button, Input, Select, Textarea, Card, Badge, Modal, Spinner, EmptyState, Alert
-    │   └── routes/          # ProtectedRoute, AdminRoute, GuestRoute
+    │   └── routing/         # RequireAuth (role="customer" | "admin"), GuestOnly
     ├── pages/
     │   ├── HomePage.jsx
     │   ├── ServicesPage.jsx
@@ -72,12 +79,13 @@ frontend/
     │   ├── AdvisorPage.jsx
     │   ├── NotFoundPage.jsx
     │   └── admin/
-    │       ├── DashboardPage.jsx
-    │       ├── ManageServicesPage.jsx
-    │       ├── ManageSlotsPage.jsx
-    │       └── AppointmentsPage.jsx
+    │       ├── AdminDashboardPage.jsx
+    │       ├── AdminAppointmentsPage.jsx
+    │       ├── AdminServicesPage.jsx
+    │       └── AdminSlotsPage.jsx
     └── utils/
         ├── format.js        # formatIST(), formatDateIST(), formatTimeIST(), formatINR()
+        ├── authRedirect.js  # homePathFor(user), pathAfterLogin(user, from)
         └── constants.js     # categories, status labels
 ```
 
@@ -87,15 +95,20 @@ frontend/
 |---|---|---|
 | `/` | HomePage | — |
 | `/services` | ServicesPage | — |
-| `/login`, `/register` | Login/RegisterPage | GuestRoute |
-| `/book?serviceId=` | BookPage | ProtectedRoute (customer) |
-| `/my-appointments` | MyAppointmentsPage | ProtectedRoute (customer) |
-| `/advisor` | AdvisorPage | ProtectedRoute (customer) |
-| `/admin` | DashboardPage | AdminRoute |
-| `/admin/services` | ManageServicesPage | AdminRoute |
-| `/admin/slots` | ManageSlotsPage | AdminRoute |
-| `/admin/appointments` | AppointmentsPage | AdminRoute |
+| `/login`, `/register` | Login/RegisterPage | GuestOnly |
+| `/book?serviceId=` | BookPage | RequireAuth role="customer" |
+| `/my-appointments` | MyAppointmentsPage | RequireAuth role="customer" |
+| `/advisor` | AdvisorPage | public while it is a simulated preview; RequireAuth role="customer" once it calls the AI API |
+| `/admin` | AdminDashboardPage | RequireAuth role="admin" (AdminLayout) |
+| `/admin/appointments` | AdminAppointmentsPage | RequireAuth role="admin" (AdminLayout) |
+| `/admin/services` | AdminServicesPage | RequireAuth role="admin" (AdminLayout) |
+| `/admin/slots` | AdminSlotsPage (availability) | RequireAuth role="admin" (AdminLayout) |
 | `*` | NotFoundPage | — |
+
+Not logged in → `/login` with `state.from`; after login/register the user returns there (including
+`?serviceId=`). After login, admins go to `/admin` (or the admin page they asked for) and customers to
+`state.from` or `/book` (`utils/authRedirect.js`). Wrong role → that account's own start page
+(customer on `/admin` → `/book`; admin on `/book` → `/admin`). Admin pages use `AdminLayout`, not `PageLayout`.
 
 ### 2.2 Data fetching pattern
 
@@ -105,10 +118,14 @@ frontend/
 
 ### 2.3 Axios client (`src/api/client.js`)
 
-- `baseURL: import.meta.env.VITE_API_BASE_URL || "/api"`
-- `withCredentials: true` (sends the HTTP-only cookie)
-- Response interceptor: unwrap `{ success, data }`; on `401` clear the user in AuthContext.
-- Errors are converted to a simple `{ message, errors }` object that components can display.
+- `baseURL`: `VITE_API_URL`, or `"/api"` when empty ("/api" is appended to a full URL that lacks it).
+- `withCredentials: true` (sends the HTTP-only cookie). Nothing auth-related is stored in
+  `localStorage`/`sessionStorage`.
+- `request(config)` returns `response.data.data` (the `data` of `{ success, data }`).
+- `AuthProvider` adds a response interceptor: a `401` from a non-`/auth/*` request clears the user.
+- `src/api/errors.js` turns Axios errors into a message and field errors for the UI.
+- Production: keep `VITE_API_URL` empty and proxy `/api` to the backend (Vercel rewrite), so the
+  cookie stays first-party. A cross-site backend URL would not receive the SameSite=Lax cookie.
 
 ---
 
@@ -148,7 +165,7 @@ backend/
 │   ├── serviceController.js
 │   ├── slotController.js
 │   ├── appointmentController.js
-│   ├── adminController.js        # dashboard
+│   ├── admin/                    # adminStats/Service/Appointment/SlotController.js
 │   └── aiController.js
 ├── routes/
 │   ├── index.js                  # mounts everything under /api
@@ -156,7 +173,7 @@ backend/
 │   ├── serviceRoutes.js
 │   ├── slotRoutes.js
 │   ├── appointmentRoutes.js
-│   ├── adminRoutes.js            # all /api/admin/* (requireAuth + requireRole("admin") once)
+│   ├── adminRoutes.js            # all /api/admin/* (requireAuth + requireAdmin once)
 │   └── aiRoutes.js
 ├── services/
 │   ├── slotAvailability.js       # findAvailableSlots(dateKey) for GET /api/slots
@@ -172,10 +189,14 @@ backend/
 │   └── time.js                   # IST ↔ UTC helpers
 ├── scripts/
 │   ├── createAdmin.js            # npm run create-admin (ONLY way to create an admin)
+│   ├── updateAdmin.js            # npm run update-admin (change the existing admin's details)
+│   ├── adminSettings.js          # reads + validates ADMIN_* for both scripts
 │   ├── seed.js                   # npm run seed (services + slots)
 │   └── seedData.js
 └── tests/                        # npm test (node --test); DB tests use MONGODB_TEST_URI
+    ├── helpers/testDatabase.js   # MONGODB_TEST_URI safety guard
     ├── booking.concurrency.test.js
+    ├── admin.access.test.js      # 401 logged out / 403 customer on every admin endpoint
     ├── time.test.js              # (planned)
     └── aiAdvisor.test.js         # (planned)
 ```
@@ -257,6 +278,8 @@ active + starts in the future + no booked/completed appointment
 | price | Number | snapshot at booking (integer rupees) |
 | status | String | `booked` \| `completed` \| `cancelled`, default `booked` |
 | cancelledAt | Date | set when cancelled |
+| cancelledBy | String | `customer` \| `admin` |
+| completedAt | Date | set when the admin completes it |
 
 Allowed status changes (`ALLOWED_STATUS_CHANGES` in `constants.js`): `booked → completed | cancelled`.
 `completed` and `cancelled` are final.
@@ -292,6 +315,22 @@ Mongoose `autoIndex` is **off**. `ensureIndexes()` (`models/index.js`) runs `cre
 every model and then verifies the double-booking index exists. `server.js` calls it after connecting
 and **before** `app.listen()`; the seed script calls it too. `createIndexes()` never drops indexes or
 data.
+
+### 4.8 Admin API (`routes/adminRoutes.js`)
+Every route: `requireAuth` (401) + `requireAdmin` (403, role read from the DB), Zod-validated
+(`schemas/adminSchemas.js`), `Cache-Control: no-store`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/admin/stats` | `totalAppointments`, `todayAppointments` (booked+completed in today's IST slots), `bookedAppointments`, `completedAppointments`, `cancelledAppointments`, `activeServices` |
+| GET | `/api/admin/services?status=all\|active\|inactive` | includes inactive services and timestamps |
+| POST | `/api/admin/services` | `{ name, description, price, imageUrl?, isActive? }`; duration fixed at 30; name unique (case-insensitive) |
+| PATCH | `/api/admin/services/:id` | any of those fields; `isActive:false` deactivates. **No DELETE** — past appointments keep their name/price snapshots |
+| GET | `/api/admin/appointments?status=&date=&page=&limit=` | customer limited to `{ id, name, email, phone }`; `canComplete`, `canCancel` |
+| PATCH | `/api/admin/appointments/:id/status` | `{ status: "completed" \| "cancelled" }` — complete only after the slot ended; only from `booked`; else 409 |
+| GET | `/api/admin/slots?date=` | every slot that day (on/off), `isPast`, and its booking (service + customer name) |
+| POST | `/api/admin/slots` | `{ date, startTime, endTime? }` HH:mm on :00/:30 → 30-min slots; future only (422); exact duplicates skipped, all-duplicate → 409; overlap with any existing slot → 409 |
+| PATCH | `/api/admin/slots/:id` | `{ isActive }` via `setSlotActive()` (slot lock, see §4.7); booked slot → 409; past slot → 409 |
 
 ### 4.6 Query safety
 `sanitizeFilter` is on, so operators written in code must be wrapped:
@@ -461,7 +500,7 @@ NODE_ENV=development
 OPENAI_API_KEY=
 OPENAI_MODEL=
 ```
-Also `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (read only by `npm run create-admin`) and the
+Also `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (read only by `npm run create-admin` / `npm run update-admin`) and the
 optional `MONGODB_TEST_URI` (separate test database for `npm test`; name must contain `test`).
 Loaded with `dotenv` and checked by `config/env.js` (Zod). Required at startup: `MONGODB_URI`,
 `FRONTEND_URL` and `JWT_SECRET` (at least 32 characters). `OPENAI_*` becomes required in the AI
@@ -470,6 +509,6 @@ phase. The token lifetime (7 days) is the constant `JWT_EXPIRES_IN` in `backend/
 **frontend/.env.example**
 ```
 # Leave empty to use the default "/api" (proxied by Vite in dev and Vercel in production)
-VITE_API_BASE_URL=
+VITE_API_URL=
 ```
 Anything prefixed `VITE_` is public (bundled into the browser) — never put secrets there.

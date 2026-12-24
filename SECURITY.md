@@ -77,7 +77,8 @@ They override every other document. If a task would break a rule, stop and ask t
   does not contain `role`; the controller sets the role in code.
 - Admin accounts are created only by `npm run create-admin` using `ADMIN_*` env variables (admin
   password 12–72 characters). The script never promotes an existing customer and never overwrites an
-  existing admin's password. There is no
+  existing admin's password. Changing the admin's details is a separate, explicit command
+  (`npm run update-admin`), which also refuses an email that belongs to another account. There is no
   API to change a user's role.
 - Customers can access **only their own** appointments: every query includes
   `customer: req.user.id`. Accessing someone else's appointment returns 404 (do not reveal it exists).

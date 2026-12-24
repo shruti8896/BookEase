@@ -129,6 +129,7 @@ Notes:
 | `backend/` | `npm start` | Start API without watch |
 | `backend/` | `npm test` | Node built-in test runner (DB tests need `MONGODB_TEST_URI`, else skipped) |
 | `backend/` | `npm run create-admin` | Create the admin user from `ADMIN_*` env variables |
+| `backend/` | `npm run update-admin` | Change the existing admin's name/email/password to the `ADMIN_*` values |
 | `backend/` | `npm run seed` | Insert sample services + 7 days of slots (idempotent, never deletes) |
 
 (All of these exist now — see IMPLEMENTATION_PLAN.md for what each phase adds.)

@@ -2,10 +2,13 @@ import { Clock, IndianRupee, Sparkles } from 'lucide-react'
 import Container from '../components/ui/Container.jsx'
 import SectionHeading from '../components/ui/SectionHeading.jsx'
 import ButtonLink from '../components/ui/ButtonLink.jsx'
-import ServiceGrid from '../components/services/ServiceGrid.jsx'
-import { services, SLOT_MINUTES } from '../data/services.js'
+import ServicesState from '../components/services/ServicesState.jsx'
+import { useServices } from '../hooks/useServices.js'
+import { SLOT_MINUTES } from '../utils/dates.js'
 
 function ServicesPage() {
+  const { services, status, reload } = useServices()
+
   return (
     <>
       <title>Services — BookEase</title>
@@ -17,7 +20,7 @@ function ServicesPage() {
             id="services-title"
             eyebrow="Our menu"
             title="Salon services"
-            description="Choose from hair, skin, nails, makeup and spa treatments. Pick a service and book a time that suits you."
+            description="Choose from hair, skin, nail and massage treatments. Pick a service and book a time that suits you."
           />
           <ul className="mx-auto mt-8 flex max-w-2xl flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-stone-600">
             <li className="inline-flex items-center gap-2">
@@ -34,7 +37,7 @@ function ServicesPage() {
 
       <section aria-label="All services" className="py-12 sm:py-16">
         <Container>
-          <ServiceGrid services={services} headingLevel="h2" />
+          <ServicesState services={services} status={status} onRetry={reload} headingLevel="h2" />
         </Container>
       </section>
 

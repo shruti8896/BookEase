@@ -10,6 +10,7 @@
     "start": "node server.js",
     "seed": "node scripts/seed.js",
     "create-admin": "node scripts/createAdmin.js",
+    "update-admin": "node scripts/updateAdmin.js",
     "test": "node --test"
   },
   "engines": {

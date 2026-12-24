@@ -1,5 +1,4 @@
 import { Clock, Lightbulb } from 'lucide-react'
-import Badge from '../ui/Badge.jsx'
 import ButtonLink from '../ui/ButtonLink.jsx'
 import ImageWithFallback from '../ui/ImageWithFallback.jsx'
 import { formatDuration, formatINR } from '../../utils/format.js'
@@ -9,8 +8,8 @@ function RecommendationCard({ recommendation }) {
   return (
     <article className="flex w-full flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
       <ImageWithFallback
-        src={recommendation.image}
-        alt={recommendation.imageAlt}
+        src={recommendation.imageUrl}
+        alt=""
         loading="lazy"
         decoding="async"
         width="800"
@@ -18,10 +17,7 @@ function RecommendationCard({ recommendation }) {
         className="aspect-video w-full"
       />
       <div className="flex flex-1 flex-col p-5 sm:p-6">
-        <div>
-          <Badge tone="brand">{recommendation.category}</Badge>
-        </div>
-        <h3 className="mt-3 text-lg font-semibold text-stone-900">{recommendation.name}</h3>
+        <h3 className="text-lg font-semibold text-stone-900">{recommendation.name}</h3>
         <p className="mt-1 flex items-center gap-3 text-sm text-stone-600">
           <span className="font-semibold tabular-nums text-stone-900">
             {formatINR(recommendation.price)}

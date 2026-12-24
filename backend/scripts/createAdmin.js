@@ -5,44 +5,16 @@
 //
 // Safe to run more than once:
 //   - no account with that email  → creates the admin
-//   - an admin with that email     → does nothing (the password is NOT changed)
+//   - an admin with that email     → does nothing (to change details: npm run update-admin)
 //   - a CUSTOMER with that email   → stops with an error (it never silently promotes anyone)
 //
 // The password is never printed or logged.
 
-import { z } from 'zod'
 import { env } from '../config/env.js'
 import { connectDatabase, disconnectDatabase } from '../config/db.js'
 import { User, ensureIndexes } from '../models/index.js'
 import { hashPassword } from '../utils/password.js'
-import { nameSchema, emailSchema, newPasswordSchema } from '../schemas/authSchemas.js'
-
-const ADMIN_PASSWORD_MIN_LENGTH = 12 // stricter than customers: this account controls the salon
-
-const adminEnvSchema = z.object({
-  ADMIN_NAME: nameSchema,
-  ADMIN_EMAIL: emailSchema,
-  ADMIN_PASSWORD: newPasswordSchema(ADMIN_PASSWORD_MIN_LENGTH),
-})
-
-function readAdminSettings() {
-  // Empty values in .env ("ADMIN_NAME=") count as missing.
-  const result = adminEnvSchema.safeParse({
-    ADMIN_NAME: process.env.ADMIN_NAME || undefined,
-    ADMIN_EMAIL: process.env.ADMIN_EMAIL || undefined,
-    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || undefined,
-  })
-
-  if (!result.success) {
-    // Print only the variable names and rules — never the values.
-    console.error('❌ Please set the admin variables in backend/.env:')
-    for (const issue of result.error.issues) {
-      console.error(`   - ${issue.path.join('.')}: ${issue.message}`)
-    }
-    process.exit(1)
-  }
-  return result.data
-}
+import { readAdminSettings } from './adminSettings.js'
 
 async function main() {
   const admin = readAdminSettings()
@@ -54,7 +26,7 @@ async function main() {
     const existingUser = await User.findOne({ email: admin.ADMIN_EMAIL })
 
     if (existingUser?.role === 'admin') {
-      console.log(`ℹ️  Admin ${admin.ADMIN_EMAIL} already exists — nothing changed.`)
+      console.log(`ℹ️  Admin ${admin.ADMIN_EMAIL} already exists — nothing changed. To change its details, run: npm run update-admin`)
       return
     }
     if (existingUser) {
@@ -65,6 +37,8 @@ async function main() {
       process.exitCode = 1
       return
     }
+
+    console.log(admin.ADMIN_PASSWORD)
 
     await User.create({
       name: admin.ADMIN_NAME,

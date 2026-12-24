@@ -1,13 +1,15 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router'
 import { LogIn } from 'lucide-react'
 import AuthCard from '../components/auth/AuthCard.jsx'
 import Input from '../components/ui/Input.jsx'
 import PasswordInput from '../components/ui/PasswordInput.jsx'
 import Button from '../components/ui/Button.jsx'
-import Alert from '../components/ui/Alert.jsx'
+import ErrorMessage from '../components/ui/ErrorMessage.jsx'
 import TextLink from '../components/ui/TextLink.jsx'
 import { hasNoErrors, isValidEmail } from '../utils/validation.js'
-import { mockLogin } from '../mocks/mockAuth.js'
+import { useAuth } from '../hooks/useAuth.js'
+import { getErrorMessage, getFieldErrors } from '../api/errors.js'
 
 const EMPTY_FORM = { email: '', password: '' }
 
@@ -23,10 +25,12 @@ function validateLoginForm(values) {
 }
 
 function LoginPage() {
+  const { login } = useAuth()
+  const location = useLocation()
   const [values, setValues] = useState(EMPTY_FORM)
   const [errors, setErrors] = useState({})
+  const [formError, setFormError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isPreviewDone, setIsPreviewDone] = useState(false)
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -36,14 +40,24 @@ function LoginPage() {
 
   async function handleSubmit(event) {
     event.preventDefault()
+    if (isSubmitting) return // ignore double clicks
+
     const newErrors = validateLoginForm(values)
     setErrors(newErrors)
+    setFormError('')
     if (!hasNoErrors(newErrors)) return
 
     setIsSubmitting(true)
-    await mockLogin(values)
-    setIsSubmitting(false)
-    setIsPreviewDone(true)
+    try {
+      await login({ email: values.email.trim(), password: values.password })
+      // Success: the GuestOnly route guard sends the user back to where they came from.
+    } catch (error) {
+      // 401 "Invalid email or password", 429 too many attempts, or network problems.
+      setErrors(getFieldErrors(error))
+      setFormError(getErrorMessage(error, 'We couldn’t log you in. Please try again.'))
+      setValues((current) => ({ ...current, password: '' }))
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -55,14 +69,18 @@ function LoginPage() {
         description="Log in to book and manage your appointments."
         footer={
           <>
-            New to BookEase? <TextLink to="/register">Create an account</TextLink>
+            New to BookEase?{' '}
+            {/* Keep "where to go after login" when switching to the register page */}
+            <TextLink to="/register" state={location.state}>
+              Create an account
+            </TextLink>
           </>
         }
       >
-        {isPreviewDone && (
-          <Alert tone="info" title="Preview only" className="mb-6">
-            Your details look good, but login isn’t connected yet. Nothing was sent or saved.
-          </Alert>
+        {formError && (
+          <div className="mb-6">
+            <ErrorMessage title="Login failed" message={formError} />
+          </div>
         )}
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">

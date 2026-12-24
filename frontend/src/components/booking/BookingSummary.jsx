@@ -1,11 +1,13 @@
-import { formatDateKey, formatDuration, formatINR, formatTimeIST } from '../../utils/format.js'
+import { formatDateIST, formatDateKey, formatDuration, formatINR, formatTimeIST } from '../../utils/format.js'
 
 // Read-only list of the booking details. Missing values show a dash.
-function BookingSummary({ service, dateKey, startAt }) {
+// Pass startAt (UTC ISO) for the date and time; dateKey is used while no time is chosen yet.
+function BookingSummary({ serviceName, durationMinutes, price, startAt, dateKey }) {
+  const dateText = startAt ? formatDateIST(startAt) : dateKey && formatDateKey(dateKey)
   const rows = [
-    { label: 'Service', value: service?.name },
-    { label: 'Duration', value: service && formatDuration(service.durationMinutes) },
-    { label: 'Date', value: dateKey && formatDateKey(dateKey) },
+    { label: 'Service', value: serviceName },
+    { label: 'Duration', value: durationMinutes && formatDuration(durationMinutes) },
+    { label: 'Date', value: dateText },
     { label: 'Time', value: startAt && `${formatTimeIST(startAt)} IST` },
   ]
 
@@ -20,7 +22,7 @@ function BookingSummary({ service, dateKey, startAt }) {
       <div className="flex justify-between gap-4 py-3">
         <dt className="font-semibold text-stone-900">Total</dt>
         <dd className="text-lg font-semibold tabular-nums text-stone-900">
-          {service ? formatINR(service.price) : '—'}
+          {price === undefined ? '—' : formatINR(price)}
         </dd>
       </div>
     </dl>

@@ -1,7 +1,8 @@
 import { Link } from 'react-router'
 import { Mail, MapPin, Phone } from 'lucide-react'
 import Logo from './Logo.jsx'
-import { accountLinks, navLinks } from './navLinks.js'
+import { getAccountLinks, navLinks } from './navLinks.js'
+import { useAuth } from '../../hooks/useAuth.js'
 import { openingHours, salonInfo } from '../../data/salonInfo.js'
 
 const LINK_CLASSES =
@@ -9,6 +10,7 @@ const LINK_CLASSES =
 
 function Footer() {
   const year = new Date().getFullYear()
+  const { user } = useAuth()
 
   return (
     <footer className="border-t border-stone-200 bg-white py-12 text-sm text-stone-500">
@@ -21,7 +23,7 @@ function Footer() {
         <nav aria-label="Footer">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-900">Explore</h2>
           <ul className="mt-4 space-y-2">
-            {[...navLinks, ...accountLinks].map((link) => (
+            {[...navLinks, ...getAccountLinks(user)].map((link) => (
               <li key={link.to}>
                 <Link to={link.to} className={LINK_CLASSES}>
                   {link.label}

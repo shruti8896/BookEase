@@ -100,10 +100,19 @@ export async function bookAppointment({ customerId, serviceId, slotId, now = new
 }
 
 // Explains why an appointment with this status cannot become `newStatus`, or returns null.
-function statusChangeProblem(currentStatus, newStatus) {
+// Used by customer cancellation and by the admin status change.
+export function statusChangeProblem(currentStatus, newStatus) {
   if (ALLOWED_STATUS_CHANGES[currentStatus]?.includes(newStatus)) return null
-  if (currentStatus === 'completed') return 'Completed appointments cannot be cancelled'
-  if (currentStatus === 'cancelled') return 'This appointment is already cancelled'
+  if (currentStatus === 'completed') {
+    return newStatus === 'completed'
+      ? 'This appointment is already completed'
+      : 'Completed appointments cannot be cancelled'
+  }
+  if (currentStatus === 'cancelled') {
+    return newStatus === 'cancelled'
+      ? 'This appointment is already cancelled'
+      : 'Cancelled appointments cannot be completed'
+  }
   return `An appointment cannot change from "${currentStatus}" to "${newStatus}"`
 }
 
@@ -130,7 +139,7 @@ export async function cancelAppointment({ customerId, appointmentId, now = new D
   // moment ago by another request, nothing is changed.
   const cancelled = await Appointment.findOneAndUpdate(
     { _id: appointmentId, customerId, status: 'booked' },
-    { $set: { status: 'cancelled', cancelledAt: now } },
+    { $set: { status: 'cancelled', cancelledAt: now, cancelledBy: 'customer' } },
     { returnDocument: 'after' },
   )
     .populate('slotId', 'startAt endAt')

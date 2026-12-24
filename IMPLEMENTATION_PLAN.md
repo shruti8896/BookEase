@@ -25,14 +25,14 @@ At the end of each phase, update the **Progress Tracker** below.
 | 2 | Database connection & config | ✅ Done | 2026-12-24 | `config/env.js` (dotenv + Zod, prints names only), `config/db.js` (sanitizeFilter, strictQuery, autoIndex off), server listens only after MongoDB connects **and** `ensureIndexes()` succeeds. Verified against Atlas ("MongoDB connected", health shows database connected). `checkOrigin` middleware moved to Phase 4 (cookies). |
 | 3 | UI kit & layout | ⬜ Not started | | |
 | 4 | Auth — backend | 🟡 Built, waiting on user | 2026-12-24 | Register/login/logout/me, bcrypt (10 rounds, 8 chars–72 bytes), JWT (HS256, `{sub}`, 7d) in HTTP-only `be_token` cookie (SameSite=Lax, Secure in prod), `requireAuth` (user + role from DB), `requireAdmin`/`requireCustomer`, `checkOrigin` (CSRF + JSON-only bodies), login/register rate limits, `npm run create-admin`. `JWT_SECRET` now required at startup. 58 integration checks pass on in-memory MongoDB; server starts on Atlas. Remaining: user fills `ADMIN_*` and runs `create-admin`, Postman checks. |
-| 5 | Auth — frontend | ⬜ Not started | | |
-| 6 | Services — backend | 🟡 In progress | 2026-12-24 | Done: all 4 models (User, Service, Slot, Appointment + partial unique index), public `GET /api/services` and `GET /api/services/:id` (active only, Zod-validated ID), `npm run seed` (6 services, idempotent, never deletes). Remaining: admin CRUD (needs Phase 4 auth). |
-| 7 | Services — frontend (public + admin) | ⬜ Not started | | |
-| 8 | Time utilities & slots — backend | 🟡 In progress | 2026-12-24 | Done: `utils/time.js` (IST ↔ UTC), public `GET /api/slots?date=YYYY-MM-DD` (active, future, unbooked), seed creates 30-min slots 10:00–18:00 IST for 7 days. Remaining: admin slot generation/toggle and `node --test` unit tests. |
-| 9 | Slots — admin frontend | ⬜ Not started | | |
+| 5 | Auth — frontend | ✅ Done | 2026-12-24 | Axios client (`VITE_API_URL`, `withCredentials`), `AuthProvider`/`useAuth` (register, login, logout, `/auth/me` on start, 401 → logged out), `RequireAuth` (customer/admin) + `GuestOnly` guards, redirect back after login (keeps `?serviceId=`), navbar/footer show name + Log out. No tokens or passwords in web storage. |
+| 6 | Services — backend | ✅ Done | 2026-12-24 | Models, public `GET /api/services(/:id)`, `npm run seed`, and admin `GET/POST /api/admin/services`, `PATCH /api/admin/services/:id` (deactivate instead of delete; case-insensitive unique names; snapshots untouched). |
+| 7 | Services — frontend (public + admin) | ✅ Done | 2026-12-24 | Public: Home/Services load `GET /api/services`. Admin `/admin/services`: All/Active/Inactive tabs, add/edit modal (client + server field errors, case-insensitive duplicate → 409 shown on Name), activate/deactivate (no delete). Browser-checked: inactive service disappears from public API. |
+| 8 | Time utilities & slots — backend | ✅ Done | 2026-12-24 | `utils/time.js`, public `GET /api/slots`, admin `GET/POST /api/admin/slots`, `PATCH /api/admin/slots/:id` (30-min, :00/:30 aligned, future only, no duplicates/overlaps, booked/past slots cannot be switched off, slot lock shared with booking). Unit tests for `time.js` not written yet. |
+| 9 | Slots — admin frontend | ✅ Done | 2026-12-24 | `/admin/slots` (Availability): day view with prev/next + date picker, Available/Booked/Completed/Off/Past badges, booking customer + service, turn on/off only for future unbooked slots; "Add slots" form (date, from, until or single slot) shows created/skipped counts and 409/422 errors. Slots are switched off, never deleted. |
 | 10 | Appointments — backend | ✅ Done | 2026-12-24 | `POST /api/appointments`, `GET /my`, `GET /:id`, `PATCH /:id/cancel` (customer only). Name/price from DB; strict body (only serviceId, slotId). Transaction + slot `lockVersion` + partial unique index → 409. 422 for inactive/past/non-30-min service or slot. Cancel: own, booked, future only; frees slot. `setSlotActive()` service (no route yet — Phase 9) shares the slot lock. `npm test` = concurrency test (needs `MONGODB_TEST_URI`, else skipped); passed 3/3 runs + 45 rule checks on in-memory replica set. Not yet run on Atlas test DB. |
-| 11 | Booking & My Appointments — frontend | ⬜ Not started | | |
-| 12 | Admin appointments & dashboard | ⬜ Not started | | |
+| 11 | Booking & My Appointments — frontend | ✅ Done | 2026-12-24 | Book page uses real services + slots, `?serviceId=` preselect, confirm → `POST /appointments`; 409/422 shows the server message and refreshes slots; "Book another" refreshes. My Appointments uses `/appointments/my`, cancel → PATCH, then re-fetch. Booking/slot/auth mocks deleted. AI Advisor stays a labelled preview (keyword matching on the real menu). Lint + build pass; 39 e2e browser checks pass (1280 + 375 px) against the real backend on an in-memory DB. |
+| 12 | Admin appointments & dashboard | ✅ Done | 2026-12-24 | Backend: stats, appointments list/filters/pagination, status change (see §4.8). Frontend: `AdminLayout` (responsive sidebar/drawer, header with admin name/email, logout), Dashboard (6 stat cards from `/admin/stats` + next 8 upcoming booked), Appointments (date + status filters, table on md+/cards on phones, Complete/Cancel from `canComplete`/`canCancel` with confirm dialog, pagination). Role redirects after login and on wrong-role pages. Lint + build pass; 49/50 browser checks on an in-memory DB (the 1 miss was a text-matching bug in the test script; values correct). Not yet checked against Atlas. |
 | 13 | AI Advisor — backend | ⬜ Not started | | |
 | 14 | AI Advisor — frontend | ⬜ Not started | | |
 | 15 | Polish, accessibility & full test pass | ⬜ Not started | | |
@@ -126,6 +126,7 @@ Created project instructions and the root `.gitignore`. No application code.
 - Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`,
   `GET /api/auth/me`.
 - `scripts/createAdmin.js` + `npm run create-admin` (idempotent; reads `ADMIN_*`).
+- `scripts/updateAdmin.js` + `npm run update-admin` (changes the existing admin's name/email/password; added later on request).
 
 **User action:** set `JWT_SECRET` and `ADMIN_*` in `backend/.env`.
 
@@ -161,8 +162,7 @@ Created project instructions and the root `.gitignore`. No application code.
 **Build**
 - Service model, `serviceSchemas.js`.
 - Public: `GET /api/services`, `GET /api/services/:id`.
-- Admin: `GET/POST /api/admin/services`, `PUT /api/admin/services/:id`,
-  `PATCH /api/admin/services/:id/status`.
+- Admin: `GET/POST /api/admin/services`, `PATCH /api/admin/services/:id` (see ARCHITECTURE.md §4.8).
 - `scripts/seedServices.js` (~10 services across categories, idempotent).
 
 **Verify**
@@ -189,8 +189,8 @@ Created project instructions and the root `.gitignore`. No application code.
 **Build**
 - `utils/time.js` + `tests/time.test.js` (IST↔UTC, day ranges, half-hour check, today in IST).
 - Slot model with unique `startAt`.
-- `GET /api/slots/available?date=`, `GET /api/admin/slots?date=`, `POST /api/admin/slots/generate`,
-  `PATCH /api/admin/slots/:id`, `DELETE /api/admin/slots/:id`.
+- `GET /api/slots?date=`, `GET /api/admin/slots?date=`, `POST /api/admin/slots`,
+  `PATCH /api/admin/slots/:id` (no DELETE; see ARCHITECTURE.md §4.8).
 - (Booked-state checks become complete in Phase 10; until then "booked" = false.)
 
 **Verify**
@@ -244,8 +244,8 @@ Created project instructions and the root `.gitignore`. No application code.
 
 ## Phase 12 — Admin appointments & dashboard
 **Build**
-- `GET /api/admin/appointments` (filters), `PATCH .../:id/complete`, `PATCH .../:id/cancel`.
-- `GET /api/admin/dashboard` (stats from PROJECT_PLAN.md §6.6, IST-based today/month).
+- `GET /api/admin/appointments` (filters), `PATCH /api/admin/appointments/:id/status`.
+- `GET /api/admin/stats` (see ARCHITECTURE.md §4.8).
 - Admin Appointments page and Dashboard page.
 
 **Verify**

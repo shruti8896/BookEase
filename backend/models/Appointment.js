@@ -20,6 +20,8 @@ const appointmentSchema = new mongoose.Schema(
 
     status: { type: String, enum: APPOINTMENT_STATUSES, default: 'booked' },
     cancelledAt: { type: Date }, // set when the appointment is cancelled (UTC)
+    cancelledBy: { type: String, enum: ['customer', 'admin'] },
+    completedAt: { type: Date }, // set when the admin marks it completed (UTC)
   },
   { timestamps: true },
 )

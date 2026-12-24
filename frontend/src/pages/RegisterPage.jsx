@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router'
 import { UserPlus } from 'lucide-react'
 import AuthCard from '../components/auth/AuthCard.jsx'
 import Input from '../components/ui/Input.jsx'
 import PasswordInput from '../components/ui/PasswordInput.jsx'
 import Button from '../components/ui/Button.jsx'
-import Alert from '../components/ui/Alert.jsx'
+import ErrorMessage from '../components/ui/ErrorMessage.jsx'
 import TextLink from '../components/ui/TextLink.jsx'
 import {
   PASSWORD_MAX_LENGTH,
@@ -13,7 +14,8 @@ import {
   isValidEmail,
   isValidIndianMobile,
 } from '../utils/validation.js'
-import { mockRegister } from '../mocks/mockAuth.js'
+import { useAuth } from '../hooks/useAuth.js'
+import { getErrorMessage, getFieldErrors } from '../api/errors.js'
 
 const EMPTY_FORM = { name: '', email: '', phone: '', password: '', confirmPassword: '' }
 
@@ -33,8 +35,8 @@ function validateRegisterForm(values) {
 
   if (values.password.length < PASSWORD_MIN_LENGTH)
     errors.password = `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`
-  else if (values.password.length > PASSWORD_MAX_LENGTH)
-    errors.password = `Password must be ${PASSWORD_MAX_LENGTH} characters or fewer.`
+  else if (new TextEncoder().encode(values.password).length > PASSWORD_MAX_LENGTH)
+    errors.password = `Password is too long (maximum ${PASSWORD_MAX_LENGTH} characters; emoji count as several).`
 
   if (!values.confirmPassword) errors.confirmPassword = 'Please confirm your password.'
   else if (values.confirmPassword !== values.password)
@@ -44,10 +46,12 @@ function validateRegisterForm(values) {
 }
 
 function RegisterPage() {
+  const { register } = useAuth()
+  const location = useLocation()
   const [values, setValues] = useState(EMPTY_FORM)
   const [errors, setErrors] = useState({})
+  const [formError, setFormError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isPreviewDone, setIsPreviewDone] = useState(false)
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -57,14 +61,29 @@ function RegisterPage() {
 
   async function handleSubmit(event) {
     event.preventDefault()
+    if (isSubmitting) return // ignore double clicks
+
     const newErrors = validateRegisterForm(values)
     setErrors(newErrors)
+    setFormError('')
     if (!hasNoErrors(newErrors)) return
 
     setIsSubmitting(true)
-    await mockRegister(values)
-    setIsSubmitting(false)
-    setIsPreviewDone(true)
+    try {
+      // confirmPassword stays in the browser; only these four fields are sent.
+      await register({
+        name: values.name.trim(),
+        email: values.email.trim(),
+        phone: values.phone.replace(/\s/g, ''),
+        password: values.password,
+      })
+      // Success: the user is now logged in and the GuestOnly guard redirects them.
+    } catch (error) {
+      // e.g. 409 "An account with this email already exists" (shown under the email field).
+      setErrors(getFieldErrors(error))
+      setFormError(getErrorMessage(error, 'We couldn’t create your account. Please try again.'))
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -76,14 +95,17 @@ function RegisterPage() {
         description="Register to book appointments and use the AI Beauty Advisor."
         footer={
           <>
-            Already have an account? <TextLink to="/login">Log in</TextLink>
+            Already have an account?{' '}
+            <TextLink to="/login" state={location.state}>
+              Log in
+            </TextLink>
           </>
         }
       >
-        {isPreviewDone && (
-          <Alert tone="info" title="Preview only" className="mb-6">
-            Your details look good, but registration isn’t connected yet. No account was created.
-          </Alert>
+        {formError && (
+          <div className="mb-6">
+            <ErrorMessage title="Registration failed" message={formError} />
+          </div>
         )}
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">

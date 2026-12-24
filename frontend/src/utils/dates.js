@@ -3,6 +3,7 @@
 
 export const SALON_TIMEZONE = 'Asia/Kolkata'
 export const BOOKING_WINDOW_DAYS = 30
+export const SLOT_MINUTES = 30 // every appointment is one fixed 30-minute slot
 
 // Today's date in IST, e.g. "2026-12-24". ("en-CA" formats dates as YYYY-MM-DD.)
 export function todayDateKeyIST() {

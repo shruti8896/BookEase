@@ -1,18 +1,17 @@
 import { Clock } from 'lucide-react'
-import Badge from '../ui/Badge.jsx'
 import ButtonLink from '../ui/ButtonLink.jsx'
 import ImageWithFallback from '../ui/ImageWithFallback.jsx'
 import { formatDuration, formatINR } from '../../utils/format.js'
 
-// One service: image, category, name, description, price, duration and a Book Now button.
+// One service: image, name, description, price, duration and a Book Now button.
 function ServiceCard({ service, headingLevel = 'h3' }) {
   const Heading = headingLevel
 
   return (
     <article className="flex w-full flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm transition-shadow hover:shadow-lg">
       <ImageWithFallback
-        src={service.image}
-        alt={service.imageAlt}
+        src={service.imageUrl}
+        alt=""
         loading="lazy"
         decoding="async"
         width="800"
@@ -21,10 +20,7 @@ function ServiceCard({ service, headingLevel = 'h3' }) {
       />
 
       <div className="flex flex-1 flex-col p-5 sm:p-6">
-        <div>
-          <Badge tone="brand">{service.category}</Badge>
-        </div>
-        <Heading className="mt-3 text-lg font-semibold text-stone-900">{service.name}</Heading>
+        <Heading className="text-lg font-semibold text-stone-900">{service.name}</Heading>
         <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-stone-600">
           {service.description}
         </p>

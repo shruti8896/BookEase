@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { CalendarX, ClipboardList } from 'lucide-react'
+import { CalendarX, ClipboardList, Scissors } from 'lucide-react'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import Container from '../components/ui/Container.jsx'
 import Card from '../components/ui/Card.jsx'
@@ -17,24 +17,28 @@ import SelectedServiceInfo from '../components/booking/SelectedServiceInfo.jsx'
 import SlotPicker from '../components/booking/SlotPicker.jsx'
 import BookingSummary from '../components/booking/BookingSummary.jsx'
 import BookingConfirmation from '../components/booking/BookingConfirmation.jsx'
-import { services } from '../data/services.js'
+import { useServices } from '../hooks/useServices.js'
 import { BOOKING_WINDOW_DAYS, addDaysToDateKey, todayDateKeyIST } from '../utils/dates.js'
-import { fetchAvailableSlots } from '../mocks/mockSlots.js'
-import { createBooking } from '../mocks/mockAppointments.js'
+import { fetchAvailableSlots } from '../api/slotsApi.js'
+import { createAppointment } from '../api/appointmentsApi.js'
+import { getErrorMessage, getErrorStatus } from '../api/errors.js'
 
 function BookPage() {
   const [searchParams] = useSearchParams()
-  const serviceIdFromUrl = searchParams.get('serviceId')
+  const { services, status: servicesStatus, reload: reloadServices } = useServices()
 
-  // Pre-select the service when arriving from "Book now" (/book?serviceId=…).
-  const [serviceId, setServiceId] = useState(() =>
-    services.some((service) => service.id === serviceIdFromUrl) ? serviceIdFromUrl : '',
-  )
+  // Pre-select the service from the URL (/book?serviceId=…), e.g. from a "Book now" button.
+  // Until the user picks one, the URL value is used; it is ignored if no such service exists.
+  const [chosenServiceId, setChosenServiceId] = useState(null)
+  const serviceIdFromUrl = searchParams.get('serviceId') ?? ''
+  const serviceId = chosenServiceId ?? serviceIdFromUrl
+  const selectedService = services.find((service) => service.id === serviceId)
+
   const [dateKey, setDateKey] = useState('')
   const [dateError, setDateError] = useState('')
   const [slots, setSlots] = useState([])
   const [slotsStatus, setSlotsStatus] = useState('idle') // idle | loading | ready | error
-  const [selectedStartAt, setSelectedStartAt] = useState('')
+  const [selectedSlotId, setSelectedSlotId] = useState('')
   const [isBooking, setIsBooking] = useState(false)
   const [bookingError, setBookingError] = useState('')
   const [confirmedBooking, setConfirmedBooking] = useState(null)
@@ -44,8 +48,8 @@ function BookPage() {
 
   const minDate = todayDateKeyIST()
   const maxDate = addDaysToDateKey(minDate, BOOKING_WINDOW_DAYS)
-  const selectedService = services.find((service) => service.id === serviceId)
-  const canConfirm = Boolean(selectedService && dateKey && selectedStartAt)
+  const selectedSlot = slots.find((slot) => slot.id === selectedSlotId)
+  const canConfirm = Boolean(selectedService && dateKey && selectedSlot)
 
   async function loadSlots(newDateKey) {
     const requestId = latestRequestRef.current + 1
@@ -57,16 +61,23 @@ function BookPage() {
       if (requestId !== latestRequestRef.current) return
       setSlots(freeSlots)
       setSlotsStatus('ready')
+      // If the chosen slot was taken in the meantime, un-select it.
+      setSelectedSlotId((current) => (freeSlots.some((slot) => slot.id === current) ? current : ''))
     } catch {
       if (requestId !== latestRequestRef.current) return
       setSlotsStatus('error')
     }
   }
 
+  function handleServiceChange(event) {
+    setChosenServiceId(event.target.value)
+    setBookingError('')
+  }
+
   function handleDateChange(event) {
     const newDateKey = event.target.value
     setDateKey(newDateKey)
-    setSelectedStartAt('')
+    setSelectedSlotId('')
     setBookingError('')
     setSlots([])
 
@@ -86,40 +97,43 @@ function BookPage() {
   }
 
   async function handleConfirm() {
-    if (!canConfirm) return
+    if (!canConfirm || isBooking) return // also blocks double clicks
     setIsBooking(true)
     setBookingError('')
 
     try {
-      const appointment = await createBooking({ serviceId, startAt: selectedStartAt })
+      // Only the two IDs are sent; the server works out the price and the customer.
+      const appointment = await createAppointment({ serviceId: selectedService.id, slotId: selectedSlot.id })
       setConfirmedBooking(appointment)
     } catch (error) {
-      setBookingError(error.message)
-      setSelectedStartAt('')
-      loadSlots(dateKey) // refresh the list so the taken slot disappears
+      const status = getErrorStatus(error)
+      if (status === 409 || status === 422) {
+        // 409: another customer took this slot a moment ago.
+        // 422: the slot or service is no longer bookable (e.g. switched off or now in the past).
+        setBookingError(getErrorMessage(error))
+        setSelectedSlotId('')
+      } else {
+        setBookingError(getErrorMessage(error, 'We couldn’t complete your booking. Please try again.'))
+      }
+      loadSlots(dateKey) // refresh the list so taken slots disappear
     } finally {
       setIsBooking(false)
     }
   }
 
+  // Back to the form with the same service and date, and fresh availability.
   function handleBookAnother() {
     setConfirmedBooking(null)
-    setDateKey('')
-    setSlots([])
-    setSlotsStatus('idle')
-    setSelectedStartAt('')
+    setSelectedSlotId('')
+    setBookingError('')
+    if (dateKey) loadSlots(dateKey)
   }
 
   if (confirmedBooking) {
     return (
       <>
         <title>Booking confirmed — BookEase</title>
-        <BookingConfirmation
-          service={selectedService}
-          dateKey={dateKey}
-          startAt={confirmedBooking.startAt}
-          onBookAnother={handleBookAnother}
-        />
+        <BookingConfirmation appointment={confirmedBooking} onBookAnother={handleBookAnother} />
       </>
     )
   }
@@ -142,30 +156,44 @@ function BookPage() {
       </PageHeader>
 
       <Container className="pb-16 sm:pb-24">
-        <Alert tone="info" title="Preview mode" className="mb-8">
-          Times and availability below are sample data. Bookings are not saved to the salon yet.
-        </Alert>
-
         <div className="grid items-start gap-8 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
             <BookingStep number={1} title="Choose a service">
-              <div className="space-y-4">
-                <Select
-                  id="service"
-                  label="Service"
-                  required
-                  value={serviceId}
-                  onChange={(event) => setServiceId(event.target.value)}
-                >
-                  <option value="">Select a service…</option>
-                  {services.map((service) => (
-                    <option key={service.id} value={service.id}>
-                      {service.name}
-                    </option>
-                  ))}
-                </Select>
-                {selectedService && <SelectedServiceInfo service={selectedService} />}
-              </div>
+              {servicesStatus === 'loading' && <LoadingState message="Loading services…" />}
+              {servicesStatus === 'error' && (
+                <ErrorMessage message="We couldn’t load the services." onRetry={reloadServices} />
+              )}
+              {servicesStatus === 'ready' && services.length === 0 && (
+                <EmptyState
+                  icon={Scissors}
+                  title="No services available"
+                  description="There are no services to book right now. Please check back soon."
+                />
+              )}
+              {servicesStatus === 'ready' && services.length > 0 && (
+                <div className="space-y-4">
+                  {serviceIdFromUrl && chosenServiceId === null && !selectedService && (
+                    <Alert tone="warning">
+                      The service you chose is no longer available. Please pick another one.
+                    </Alert>
+                  )}
+                  <Select
+                    id="service"
+                    label="Service"
+                    required
+                    value={selectedService ? serviceId : ''}
+                    onChange={handleServiceChange}
+                  >
+                    <option value="">Select a service…</option>
+                    {services.map((service) => (
+                      <option key={service.id} value={service.id}>
+                        {service.name}
+                      </option>
+                    ))}
+                  </Select>
+                  {selectedService && <SelectedServiceInfo service={selectedService} />}
+                </div>
+              )}
             </BookingStep>
 
             <BookingStep number={2} title="Choose a date">
@@ -179,7 +207,7 @@ function BookPage() {
                 value={dateKey}
                 onChange={handleDateChange}
                 error={dateError}
-                hint={`Open Monday to Saturday. You can book up to ${BOOKING_WINDOW_DAYS} days ahead.`}
+                hint="Times are shown in India Standard Time (IST)."
                 className="sm:max-w-xs"
               />
             </BookingStep>
@@ -205,8 +233,11 @@ function BookPage() {
               {slotsStatus === 'ready' && slots.length > 0 && (
                 <SlotPicker
                   slots={slots}
-                  selectedStartAt={selectedStartAt}
-                  onSelect={setSelectedStartAt}
+                  selectedSlotId={selectedSlotId}
+                  onSelect={(slotId) => {
+                    setSelectedSlotId(slotId)
+                    setBookingError('')
+                  }}
                 />
               )}
             </BookingStep>
@@ -217,7 +248,13 @@ function BookPage() {
               Booking summary
             </h2>
             <div className="mt-4">
-              <BookingSummary service={selectedService} dateKey={dateKey} startAt={selectedStartAt} />
+              <BookingSummary
+                serviceName={selectedService?.name}
+                durationMinutes={selectedService?.durationMinutes}
+                price={selectedService?.price}
+                startAt={selectedSlot?.startAt}
+                dateKey={dateKey}
+              />
             </div>
 
             {bookingError && (

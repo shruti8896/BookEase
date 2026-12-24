@@ -13,27 +13,15 @@ import { test, before, after } from 'node:test'
 import mongoose from 'mongoose'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { env } from '../config/env.js' // also loads backend/.env
+import { TEST_URI, TEST_DB_SKIP } from './helpers/testDatabase.js'
 import { connectDatabase, disconnectDatabase } from '../config/db.js'
 import { User, Service, Slot, Appointment, ensureIndexes } from '../models/index.js'
 import { signToken } from '../utils/jwt.js'
 import { setSlotActive } from '../services/slotService.js'
 import { app } from '../app.js'
 
-const TEST_URI = process.env.MONGODB_TEST_URI?.trim()
 const PARALLEL_REQUESTS = 10
-
-function databaseName(uri) {
-  return new URL(uri).pathname.replace('/', '')
-}
-
-function skipReason() {
-  if (!TEST_URI) return 'MONGODB_TEST_URI is not set in backend/.env'
-  if (TEST_URI === env.MONGODB_URI) return 'MONGODB_TEST_URI must not be the main MONGODB_URI'
-  if (!databaseName(TEST_URI).includes('test')) return 'the MONGODB_TEST_URI database name must contain "test"'
-  return null
-}
-const SKIP = skipReason() || false // a reason string skips the tests; false runs them
+const SKIP = TEST_DB_SKIP // a reason string skips the tests; false runs them
 
 // Everything this run creates is tagged, so cleanup removes only our own data.
 const runTag = randomUUID().slice(0, 8)

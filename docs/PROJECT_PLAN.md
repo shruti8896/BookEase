@@ -203,7 +203,7 @@ Route guards (simple wrapper components):
 ### 4.3 Shared frontend pieces
 
 - `Navbar` (links change by role), `Footer`, `Button`, `Input`, `Card`, `Badge`, `Modal`, `Spinner`, `EmptyState`, `ErrorMessage`.
-- `AuthContext` (React Context — no Redux): holds `user`, `token`, `login()`, `logout()`. Token saved in `localStorage`.
+- `AuthContext` (React Context — no Redux): holds `user`, `isLoading`, `login()`, `register()`, `logout()`. The token lives only in an HTTP-only cookie (see SECURITY.md) — never in `localStorage`.
 - `api.js`: one Axios instance with `baseURL = import.meta.env.VITE_API_URL`, an interceptor that adds `Authorization: Bearer <token>`, and a response interceptor that logs out on `401`.
 - `formatIST(date)` helper using `Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ... })` — no date library needed.
 - `formatINR(amount)` helper using `Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })`.
@@ -333,6 +333,9 @@ Error:   { "success": false, "message": "Human readable message", "errors": [ { 
 | GET | `/api/auth/me` | Logged in | Returns current user (used on page refresh) |
 
 ### 6.3 Services
+
+> **Implemented admin endpoints differ from this draft** — see ARCHITECTURE.md §4.8 (e.g. `GET /api/admin/stats`,
+> `PATCH /api/admin/appointments/:id/status`, `POST /api/admin/slots`, no DELETE routes).
 
 | Method | Endpoint | Access | Notes |
 |---|---|---|---|

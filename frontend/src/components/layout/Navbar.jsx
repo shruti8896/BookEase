@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink } from 'react-router'
-import { CalendarDays, LogIn, Menu, X } from 'lucide-react'
+import { CalendarDays, CircleUser, LayoutDashboard, LogIn, LogOut, Menu, X } from 'lucide-react'
 import Logo from './Logo.jsx'
+import Button from '../ui/Button.jsx'
 import ButtonLink from '../ui/ButtonLink.jsx'
-import { accountLinks, navLinks } from './navLinks.js'
+import { getAccountLinks, navLinks } from './navLinks.js'
+import { useAuth } from '../../hooks/useAuth.js'
+import { useLogout } from '../../hooks/useLogout.js'
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2'
@@ -38,6 +41,10 @@ function NavItem({ link, className, onClick }) {
 
 function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const { user, isLoading } = useAuth()
+  const { logOut, isLoggingOut } = useLogout()
+  const isCustomer = user?.role === 'customer'
+  const isAdmin = user?.role === 'admin'
 
   // Close the mobile menu with the Escape key.
   useEffect(() => {
@@ -51,6 +58,24 @@ function Navbar() {
   }, [isMenuOpen])
 
   const closeMenu = () => setIsMenuOpen(false)
+
+  function handleLogout() {
+    closeMenu()
+    logOut()
+  }
+
+  // Shown instead of "Log in" when someone is logged in.
+  const logoutButton = (fullWidth) => (
+    <Button
+      variant="ghost"
+      onClick={handleLogout}
+      loading={isLoggingOut}
+      className={fullWidth ? 'w-full' : ''}
+    >
+      {!isLoggingOut && <LogOut className="size-4" aria-hidden="true" />}
+      {isLoggingOut ? 'Logging out…' : 'Log out'}
+    </Button>
+  )
 
   return (
     <header className="sticky top-0 z-40 border-b border-stone-200 bg-white/90 backdrop-blur">
@@ -67,14 +92,31 @@ function Navbar() {
         </ul>
 
         <div className="hidden items-center gap-2 lg:flex">
-          <ButtonLink to="/login" variant="ghost">
-            <LogIn className="size-4" aria-hidden="true" />
-            Log in
-          </ButtonLink>
-          <ButtonLink to="/book">
-            <CalendarDays className="size-4" aria-hidden="true" />
-            Book appointment
-          </ButtonLink>
+          {user && (
+            <span className="inline-flex max-w-40 items-center gap-1.5 truncate text-sm text-stone-600">
+              <CircleUser className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{user.name}</span>
+            </span>
+          )}
+          {user && logoutButton(false)}
+          {!user && !isLoading && (
+            <ButtonLink to="/login" variant="ghost">
+              <LogIn className="size-4" aria-hidden="true" />
+              Log in
+            </ButtonLink>
+          )}
+          {(!user || isCustomer) && (
+            <ButtonLink to="/book">
+              <CalendarDays className="size-4" aria-hidden="true" />
+              Book appointment
+            </ButtonLink>
+          )}
+          {isAdmin && (
+            <ButtonLink to="/admin">
+              <LayoutDashboard className="size-4" aria-hidden="true" />
+              Admin dashboard
+            </ButtonLink>
+          )}
         </div>
 
         {/* Mobile menu button */}
@@ -98,7 +140,7 @@ function Navbar() {
       {isMenuOpen && (
         <div id="mobile-menu" className="border-t border-stone-200 bg-white lg:hidden">
           <ul className="mx-auto w-full max-w-6xl space-y-1 px-4 py-4 sm:px-6">
-            {[...navLinks, ...accountLinks].map((link) => (
+            {[...navLinks, ...getAccountLinks(user)].map((link) => (
               <li key={link.to}>
                 <NavItem
                   link={link}
@@ -107,12 +149,22 @@ function Navbar() {
                 />
               </li>
             ))}
-            <li className="pt-3">
-              <ButtonLink to="/book" className="w-full" onClick={closeMenu}>
-                <CalendarDays className="size-4" aria-hidden="true" />
-                Book appointment
-              </ButtonLink>
-            </li>
+            {user && (
+              <li className="border-t border-stone-200 pt-3">
+                <p className="px-3 pb-2 text-sm text-stone-500">
+                  Logged in as <span className="font-medium text-stone-900">{user.name}</span>
+                </p>
+                {logoutButton(true)}
+              </li>
+            )}
+            {(!user || isCustomer) && (
+              <li className="pt-3">
+                <ButtonLink to="/book" className="w-full" onClick={closeMenu}>
+                  <CalendarDays className="size-4" aria-hidden="true" />
+                  Book appointment
+                </ButtonLink>
+              </li>
+            )}
           </ul>
         </div>
       )}

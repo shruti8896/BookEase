@@ -27,7 +27,7 @@ function AppointmentCard({ appointment, canCancel, onCancel }) {
 
       <div className="flex items-center justify-between gap-4 sm:justify-end">
         <p className="text-lg font-semibold tabular-nums text-stone-900">
-          {formatINR(appointment.servicePrice)}
+          {formatINR(appointment.price)}
         </p>
         {canCancel && (
           <Button
