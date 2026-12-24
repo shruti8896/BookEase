@@ -2,6 +2,7 @@
 import { env } from './config/env.js'
 import { connectDatabase, disconnectDatabase } from './config/db.js'
 import { ensureIndexes } from './models/index.js'
+import { logAiStatus } from './config/openai.js'
 import { app } from './app.js'
 
 async function startServer() {
@@ -25,6 +26,7 @@ async function startServer() {
 
   const server = app.listen(env.PORT, () => {
     console.log(`🚀 BookEase API running on http://localhost:${env.PORT} (${env.NODE_ENV})`)
+    logAiStatus() // AI is optional: a missing key only disables the AI Advisor
   })
 
   // Close connections cleanly when the process is stopped (Ctrl+C, or Render restarting).

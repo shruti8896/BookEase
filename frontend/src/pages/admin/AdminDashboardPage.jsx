@@ -1,19 +1,23 @@
+import { useState } from 'react'
 import { CalendarCheck, CalendarClock, CalendarDays, CalendarX, CircleCheck, Scissors } from 'lucide-react'
 import AdminPageHeader from '../../components/admin/AdminPageHeader.jsx'
 import StatCard from '../../components/admin/StatCard.jsx'
+import ReadyToCompleteList from '../../components/admin/ReadyToCompleteList.jsx'
+import AppointmentActionModal from '../../components/admin/AppointmentActionModal.jsx'
+import Alert from '../../components/ui/Alert.jsx'
 import Card from '../../components/ui/Card.jsx'
 import ButtonLink from '../../components/ui/ButtonLink.jsx'
 import EmptyState from '../../components/ui/EmptyState.jsx'
 import ErrorMessage from '../../components/ui/ErrorMessage.jsx'
 import LoadingState from '../../components/ui/LoadingState.jsx'
-import { fetchAdminAppointments, fetchAdminStats } from '../../api/adminApi.js'
+import { fetchAdminAppointments, fetchAdminStats, updateAdminAppointmentStatus } from '../../api/adminApi.js'
 import { getErrorMessage } from '../../api/errors.js'
 import { useAdminData } from '../../hooks/useAdminData.js'
 import { formatDateIST, formatDateKey, formatTimeIST } from '../../utils/format.js'
 
 const UPCOMING_COUNT = 8
 
-// Stats + the next few booked appointments.
+// Stats, the next few booked appointments, and finished ones still waiting to be completed.
 async function loadDashboard() {
   const [stats, booked] = await Promise.all([
     fetchAdminStats(),
@@ -25,11 +29,37 @@ async function loadDashboard() {
     .filter((appointment) => new Date(appointment.startAt).getTime() > now)
     .sort((a, b) => new Date(a.startAt) - new Date(b.startAt))
     .slice(0, UPCOMING_COUNT)
-  return { stats, upcoming }
+  // The backend sets canComplete once the slot has ended (and the appointment is still booked).
+  const readyToComplete = booked.appointments
+    .filter((appointment) => appointment.canComplete)
+    .sort((a, b) => new Date(a.startAt) - new Date(b.startAt))
+  return { stats, upcoming, readyToComplete }
 }
 
 function AdminDashboardPage() {
   const { data, error, isLoading, reload } = useAdminData(loadDashboard)
+  const [pendingAction, setPendingAction] = useState(null) // { appointment, newStatus } while confirming
+  const [isSaving, setIsSaving] = useState(false)
+  const [message, setMessage] = useState(null) // { tone, text }
+
+  function askToComplete(appointment) {
+    setMessage(null)
+    setPendingAction({ appointment, newStatus: 'completed' })
+  }
+
+  async function confirmComplete() {
+    setIsSaving(true)
+    try {
+      await updateAdminAppointmentStatus(pendingAction.appointment.id, 'completed')
+      setMessage({ tone: 'success', text: 'Appointment marked as completed.' })
+    } catch (saveError) {
+      setMessage({ tone: 'error', text: getErrorMessage(saveError) })
+    } finally {
+      setIsSaving(false)
+      setPendingAction(null)
+      reload() // stats and lists refresh from the server
+    }
+  }
 
   return (
     <>
@@ -38,6 +68,11 @@ function AdminDashboardPage() {
         description={data ? `Today is ${formatDateKey(data.stats.date)} (salon time).` : 'An overview of the salon.'}
       />
 
+      {message && (
+        <Alert tone={message.tone} className="mb-6">
+          {message.text}
+        </Alert>
+      )}
       {isLoading && <LoadingState message="Loading dashboard…" />}
       {error && <ErrorMessage message={getErrorMessage(error)} onRetry={reload} />}
 
@@ -51,6 +86,8 @@ function AdminDashboardPage() {
             <StatCard icon={CalendarX} label="Cancelled" value={data.stats.cancelledAppointments} tone="danger" />
             <StatCard icon={Scissors} label="Active services" value={data.stats.activeServices} />
           </section>
+
+          <ReadyToCompleteList appointments={data.readyToComplete} onComplete={askToComplete} />
 
           <Card as="section" aria-labelledby="upcoming-heading">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -86,6 +123,13 @@ function AdminDashboardPage() {
           </Card>
         </div>
       )}
+
+      <AppointmentActionModal
+        action={pendingAction}
+        isSaving={isSaving}
+        onConfirm={confirmComplete}
+        onClose={() => setPendingAction(null)}
+      />
     </>
   )
 }

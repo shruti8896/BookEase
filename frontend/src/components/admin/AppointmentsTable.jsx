@@ -2,22 +2,36 @@ import StatusBadge from '../appointments/StatusBadge.jsx'
 import Button from '../ui/Button.jsx'
 import { formatDateIST, formatTimeIST } from '../../utils/format.js'
 
-// Complete / Cancel buttons. The backend decides (canComplete / canCancel) and checks again on save.
-function AppointmentActions({ appointment, onAction }) {
-  if (!appointment.canComplete && !appointment.canCancel) {
+// Mark completed / Cancel buttons for a booked appointment. The backend decides
+// (canComplete / canCancel) and checks again on save. "Mark completed" is always shown for booked
+// appointments so the admin can find it, but it only works once the time slot has ended.
+function AppointmentActions({ appointment, onAction, layout }) {
+  if (appointment.status !== 'booked') {
     return <span className="text-sm text-stone-400">—</span>
   }
+  const hintId = `complete-hint-${layout}-${appointment.id}` // table and cards both exist in the page
   return (
-    <div className="flex flex-wrap gap-2">
-      {appointment.canComplete && (
-        <Button size="sm" variant="secondary" onClick={() => onAction(appointment, 'completed')}>
-          Complete
+    <div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!appointment.canComplete}
+          aria-describedby={appointment.canComplete ? undefined : hintId}
+          onClick={() => onAction(appointment, 'completed')}
+        >
+          Mark completed
         </Button>
-      )}
-      {appointment.canCancel && (
-        <Button size="sm" variant="danger" onClick={() => onAction(appointment, 'cancelled')}>
-          Cancel
-        </Button>
+        {appointment.canCancel && (
+          <Button size="sm" variant="danger" onClick={() => onAction(appointment, 'cancelled')}>
+            Cancel
+          </Button>
+        )}
+      </div>
+      {!appointment.canComplete && (
+        <p id={hintId} className="mt-1 text-xs text-stone-500">
+          Available after {formatTimeIST(appointment.endAt)}
+        </p>
       )}
     </div>
   )
@@ -59,7 +73,7 @@ function AppointmentsTable({ appointments, onAction }) {
                   <StatusBadge status={appointment.status} />
                 </td>
                 <td className="px-4 py-3">
-                  <AppointmentActions appointment={appointment} onAction={onAction} />
+                  <AppointmentActions appointment={appointment} onAction={onAction} layout="table" />
                 </td>
               </tr>
             ))}
@@ -80,9 +94,9 @@ function AppointmentsTable({ appointments, onAction }) {
             <p className="mt-2 text-sm text-stone-700">
               {formatDateIST(appointment.startAt)} · {formatTimeIST(appointment.startAt)}
             </p>
-            {(appointment.canComplete || appointment.canCancel) && (
+            {appointment.status === 'booked' && (
               <div className="mt-3">
-                <AppointmentActions appointment={appointment} onAction={onAction} />
+                <AppointmentActions appointment={appointment} onAction={onAction} layout="card" />
               </div>
             )}
           </li>

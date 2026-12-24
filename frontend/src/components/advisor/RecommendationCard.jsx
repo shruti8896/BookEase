@@ -1,52 +1,27 @@
-import { Clock, Lightbulb } from 'lucide-react'
-import ButtonLink from '../ui/ButtonLink.jsx'
-import ImageWithFallback from '../ui/ImageWithFallback.jsx'
-import { formatDuration, formatINR } from '../../utils/format.js'
+import { Lightbulb } from 'lucide-react'
+import ServiceCard from '../services/ServiceCard.jsx'
 
-// One recommended service with the reason it was suggested and a link to book it.
+// One recommended service, in the normal service card, plus why the AI suggested it.
+// Name, price, duration and image come from our database (the backend checks them).
 function RecommendationCard({ recommendation }) {
+  const service = {
+    id: recommendation.serviceId,
+    name: recommendation.name,
+    price: recommendation.price,
+    durationMinutes: recommendation.durationMinutes,
+    imageUrl: recommendation.imageUrl,
+  }
+
   return (
-    <article className="flex w-full flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-      <ImageWithFallback
-        src={recommendation.imageUrl}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        width="800"
-        height="600"
-        className="aspect-video w-full"
-      />
-      <div className="flex flex-1 flex-col p-5 sm:p-6">
-        <h3 className="text-lg font-semibold text-stone-900">{recommendation.name}</h3>
-        <p className="mt-1 flex items-center gap-3 text-sm text-stone-600">
-          <span className="font-semibold tabular-nums text-stone-900">
-            {formatINR(recommendation.price)}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Clock className="size-4" aria-hidden="true" />
-            {formatDuration(recommendation.durationMinutes)}
-          </span>
+    <ServiceCard service={service} bookLabel="Book service">
+      <div className="mt-3 rounded-lg bg-accent-100 p-3 text-sm text-stone-700">
+        <p className="flex items-center gap-1.5 font-semibold text-accent-700">
+          <Lightbulb className="size-4" aria-hidden="true" />
+          Why it’s suggested
         </p>
-
-        <div className="mt-4 rounded-lg bg-accent-100 p-3 text-sm text-stone-700">
-          <p className="flex items-center gap-1.5 font-semibold text-accent-700">
-            <Lightbulb className="size-4" aria-hidden="true" />
-            Why it’s suggested
-          </p>
-          <p className="mt-1 leading-relaxed">{recommendation.reason}</p>
-        </div>
-
-        <div className="mt-auto pt-6">
-          <ButtonLink
-            to={`/book?serviceId=${encodeURIComponent(recommendation.id)}`}
-            className="w-full"
-            aria-label={`Book ${recommendation.name}`}
-          >
-            Book this service
-          </ButtonLink>
-        </div>
+        <p className="mt-1 leading-relaxed">{recommendation.reason}</p>
       </div>
-    </article>
+    </ServiceCard>
   )
 }
 

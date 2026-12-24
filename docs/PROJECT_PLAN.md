@@ -378,7 +378,7 @@ Error:   { "success": false, "message": "Human readable message", "errors": [ { 
 
 | Method | Endpoint | Access | Body / Returns |
 |---|---|---|---|
-| POST | `/api/ai/recommendations` | Customer | Body `{ message: string (10–500 chars), budget: integer 100–100000 }` → `{ recommendations: [{ serviceId, name, category, price, reason }], totalPrice, budget, summary }` |
+| POST | `/api/ai/recommend-services` | Customer | Body `{ requirements: string (1–500 chars), budget: positive integer }` → `{ summary, recommendations: [{ serviceId, name, price, durationMinutes, imageUrl, reason }], totalPrice, budget }` (implemented; see ARCHITECTURE.md §7) |
 
 ### 6.8 Health
 
@@ -438,7 +438,7 @@ Step 1 gives friendly messages; step 3 is the real guarantee that works even und
 
 ```
 Customer (AI Advisor page)
-   │  POST /api/ai/recommendations { message, budget }
+   │  POST /api/ai/recommend-services { requirements, budget }
    ▼
 Express: requireAuth → Zod validate
    │

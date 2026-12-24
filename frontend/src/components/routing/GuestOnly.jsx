@@ -9,7 +9,12 @@ function GuestOnly() {
   const location = useLocation()
 
   if (user) {
-    return <Navigate to={pathAfterLogin(user, location.state?.from)} replace />
+    const from = location.state?.from
+    const target = pathAfterLogin(user, from)
+    // Going back to the page they came from? Hand its saved state back too
+    // (e.g. the AI Advisor keeps the text the customer had typed).
+    const isReturning = from && target === `${from.pathname ?? ''}${from.search ?? ''}`
+    return <Navigate to={target} state={isReturning ? from.state : undefined} replace />
   }
   return <Outlet />
 }

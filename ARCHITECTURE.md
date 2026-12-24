@@ -65,6 +65,8 @@ frontend/
     │   └── useLogout.js     # go home first, then log out (navbar + admin header)
     ├── components/
     │   ├── layout/          # Navbar, Footer, PageLayout (public pages)
+    │   ├── advisor/         # AdvisorForm, RecommendationResults, RecommendationCard (uses ServiceCard),
+    │   │                    # ExampleRequests, advisorValidation.js, advisorErrors.js
     │   ├── admin/           # AdminLayout (sidebar + header), AdminSidebar, StatCard, AppointmentsTable,
     │   │                    # AppointmentActionModal, ServiceFormModal, SlotList, CreateSlotsForm
     │   ├── ui/              # Button, Input, Select, Textarea, Card, Badge, Modal, Spinner, EmptyState, Alert
@@ -98,7 +100,7 @@ frontend/
 | `/login`, `/register` | Login/RegisterPage | GuestOnly |
 | `/book?serviceId=` | BookPage | RequireAuth role="customer" |
 | `/my-appointments` | MyAppointmentsPage | RequireAuth role="customer" |
-| `/advisor` | AdvisorPage | public while it is a simulated preview; RequireAuth role="customer" once it calls the AI API |
+| `/advisor` | AdvisorPage | Public page; submitting needs a customer login (guests are sent to `/login` and come back with their text restored; admins see a customer-only notice) |
 | `/admin` | AdminDashboardPage | RequireAuth role="admin" (AdminLayout) |
 | `/admin/appointments` | AdminAppointmentsPage | RequireAuth role="admin" (AdminLayout) |
 | `/admin/services` | AdminServicesPage | RequireAuth role="admin" (AdminLayout) |
@@ -140,7 +142,8 @@ backend/
 ├── app.js              # create express app, global middleware, mount routes, error handler
 ├── config/
 │   ├── env.js          # reads process.env, checks required vars exist, exports config object
-│   └── db.js           # mongoose.connect()
+│   ├── db.js           # mongoose.connect()
+│   └── openai.js       # lazy OpenAI client: getOpenAIConfig() → { client, model } or 503 if not configured
 ├── constants.js        # SLOT_MINUTES = 30, SALON_TIMEZONE, ROLES, STATUSES, CATEGORIES
 ├── models/
 │   ├── User.js
@@ -179,7 +182,8 @@ backend/
 │   ├── slotAvailability.js       # findAvailableSlots(dateKey) for GET /api/slots
 │   ├── bookingService.js         # bookAppointment(), cancelAppointment(), slot lock + transaction
 │   ├── slotService.js            # setSlotActive() — admin slot on/off, same slot lock
-│   └── aiAdvisor.js              # prompt building, OpenAI call, output validation
+│   ├── aiService.js              # AI Advisor: catalogue, OpenAI call, error mapping
+│   └── aiRecommendationRules.js  # AI instructions, input building, output validation (pure)
 ├── utils/
 │   ├── ApiError.js               # class ApiError extends Error { statusCode, errors }
 │   ├── jwt.js                    # signToken(userId), verifyToken() — HS256 only
@@ -197,8 +201,9 @@ backend/
     ├── helpers/testDatabase.js   # MONGODB_TEST_URI safety guard
     ├── booking.concurrency.test.js
     ├── admin.access.test.js      # 401 logged out / 403 customer on every admin endpoint
+    ├── openaiConfig.test.js      # AI config: missing vars → 503, key never printed, site loads without AI
     ├── time.test.js              # (planned)
-    └── aiAdvisor.test.js         # (planned)
+    └── aiAdvisor.test.js         # AI rules: fake IDs, duplicates, >3, over budget, contact details
 ```
 
 ### 3.1 Request lifecycle
@@ -426,34 +431,54 @@ a spinner instead of redirecting.
 ## 7. AI integration
 
 ```
-AdvisorPage ── POST /api/ai/recommendations { message, budget }
+AdvisorPage ── POST /api/ai/recommend-services { requirements, budget }
                   │
                   ▼
-requireAuth → requireRole("customer") → rateLimit (10/hour/user) → validate(aiRequestSchema)
+requireAuth → requireCustomer → validate(recommendServicesBodySchema)
+  → aiUserLimiter (10/hour per customer) → aiGlobalLimiter (100/hour all customers)
                   │
-aiController → aiAdvisor.getRecommendations({ message, budget })
-                  │ 1. Service.find({ isActive: true }) → compact catalogue [{ id, name, category, description, price }]
-                  │    (empty → return empty result, no AI call)
-                  │ 2. Build instructions + catalogue JSON + customer text (clearly delimited)
-                  │ 3. openai.responses.parse(...) with Zod-based structured output,
-                  │    model = OPENAI_MODEL, timeout 20s, maxRetries 1
-                  │ 4. Validate output (below)
+aiController → aiService.recommendServices({ requirements, budget })
+                  │ 1. Service.find({ isActive: true }) → keep services with price ≤ budget
+                  │    → catalogue [{ id, name, description, price, durationMinutes }]
+                  │    (empty → return empty result, NO OpenAI call)
+                  │ 2. Input = ONE JSON object { budgetInr, catalogue, customerRequirements }
+                  │    (emails/phone numbers removed from the text); rules in `instructions`
+                  │ 3. client.responses.create(...) with zodTextFormat (strict JSON schema),
+                  │    model = OPENAI_MODEL, max_output_tokens 2000, store: false,
+                  │    timeout 20 s, maxRetries 1
+                  │ 4. JSON.parse + Zod (aiResponseSchema), then validateRecommendations()
                   ▼
-Response { recommendations: [{ serviceId, name, category, price, reason }], totalPrice, budget, summary }
+Response { summary, recommendations: [{ serviceId, name, price, durationMinutes, imageUrl, reason }],
+           totalPrice, budget }
 ```
 
-**AI output schema** (Zod): `{ recommendations: [{ serviceId: string, reason: string ≤ 300 }] (max 3), summary: string ≤ 600 }`.
-The AI never returns prices.
+Files: `routes/aiRoutes.js`, `controllers/aiController.js`, `services/aiService.js` (database +
+OpenAI call + error mapping), `services/aiRecommendationRules.js` (instructions, input building,
+validation — pure functions, unit-tested in `tests/aiAdvisor.test.js`), `schemas/aiSchemas.js`.
 
-**Validation steps (in `aiAdvisor.js`, unit-tested):**
-1. Zod-parse; failure → 502.
-2. Keep only IDs present in the active catalogue loaded in step 1.
-3. Remove duplicates; keep first 3.
-4. Attach name, category, price **from the database**.
-5. Add items in order; drop any that would make the total exceed the budget.
-6. Note dropped items in the summary. Empty list is a valid result.
+**Request body** (strict): `requirements` 1–500 characters (trimmed), `budget` positive integer ≤ 1,000,000 (₹).
 
-The OpenAI client is created once in `aiAdvisor.js` from `config.openaiApiKey`. Customer name, email
+**AI output schema** (Zod): `{ summary: string, recommendations: [{ serviceId, reason }] (max 3) }`.
+The AI never returns names or prices.
+
+**Validation steps (`validateRecommendations`, unit-tested):**
+1. Not valid JSON / wrong shape / `incomplete` → 502. A model refusal → 200 with an empty list.
+2. Keep only IDs in the catalogue from step 1 (made-up, inactive and too-expensive IDs are dropped).
+3. Remove duplicates; keep at most 3.
+4. Add items in order; drop any that would make the total exceed the budget.
+5. Name, price, duration and image come **from the database**.
+6. If items were dropped, the summary says so; if all were dropped, the AI summary is replaced.
+
+**Errors:** not configured → 503; OpenAI rejects key / unknown model / out of credit → 503
+(the reason is logged for the developer); OpenAI rate limit → 503 "busy"; timeout → 504;
+other OpenAI errors → 502. Logs contain status, code and request id — never the key or the
+customer's text.
+
+The OpenAI client lives in `config/openai.js`. It is created lazily on the first AI request
+(timeout 20 s, 1 retry), so the server starts and the rest of the site works without
+`OPENAI_API_KEY`/`OPENAI_MODEL`. `getOpenAIConfig()` returns `{ client, model }` or throws a 503
+"AI Advisor is not available" error (missing variable names listed only outside production).
+The server prints one startup line saying whether AI is configured (names only, never values). Customer name, email
 and phone are **never** sent to OpenAI. The AI has no access to booking functions.
 
 ---
@@ -503,8 +528,8 @@ OPENAI_MODEL=
 Also `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (read only by `npm run create-admin` / `npm run update-admin`) and the
 optional `MONGODB_TEST_URI` (separate test database for `npm test`; name must contain `test`).
 Loaded with `dotenv` and checked by `config/env.js` (Zod). Required at startup: `MONGODB_URI`,
-`FRONTEND_URL` and `JWT_SECRET` (at least 32 characters). `OPENAI_*` becomes required in the AI
-phase. The token lifetime (7 days) is the constant `JWT_EXPIRES_IN` in `backend/constants.js`.
+`FRONTEND_URL` and `JWT_SECRET` (at least 32 characters). `OPENAI_API_KEY` and `OPENAI_MODEL` stay optional:
+without them only AI requests fail (503, see §7). The token lifetime (7 days) is the constant `JWT_EXPIRES_IN` in `backend/constants.js`.
 
 **frontend/.env.example**
 ```

@@ -1,27 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
-import { CircleCheck, Sparkles, WandSparkles } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router'
+import { CircleCheck, LogIn, Sparkles } from 'lucide-react'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import Container from '../components/ui/Container.jsx'
 import Card from '../components/ui/Card.jsx'
-import Textarea from '../components/ui/Textarea.jsx'
-import Input from '../components/ui/Input.jsx'
-import Button from '../components/ui/Button.jsx'
-import Badge from '../components/ui/Badge.jsx'
 import Alert from '../components/ui/Alert.jsx'
-import ErrorMessage from '../components/ui/ErrorMessage.jsx'
+import Button from '../components/ui/Button.jsx'
+import ButtonLink from '../components/ui/ButtonLink.jsx'
 import LoadingState from '../components/ui/LoadingState.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
-import ExampleRequests from '../components/advisor/ExampleRequests.jsx'
+import AdvisorForm from '../components/advisor/AdvisorForm.jsx'
+import { validateAdvisorForm } from '../components/advisor/advisorValidation.js'
 import RecommendationResults from '../components/advisor/RecommendationResults.jsx'
+import { describeAdvisorError } from '../components/advisor/advisorErrors.js'
+import { recommendServices } from '../api/aiApi.js'
+import { useAuth } from '../hooks/useAuth.js'
 import { hasNoErrors } from '../utils/validation.js'
-import { getPreviewRecommendations } from '../mocks/mockAdvisor.js'
-import { useServices } from '../hooks/useServices.js'
-
-// Same limits the backend will enforce (SECURITY.md §9).
-const MESSAGE_MIN = 10
-const MESSAGE_MAX = 500
-const BUDGET_MIN = 100
-const BUDGET_MAX = 100000
 
 const FEATURES = [
   'Up to three services from our real menu',
@@ -29,67 +23,78 @@ const FEATURES = [
   'Nothing is booked automatically',
 ]
 
-function validateAdvisorForm({ message, budget }) {
-  const errors = {}
-  const trimmed = message.trim()
-  const budgetNumber = Number(budget)
-
-  if (trimmed.length < MESSAGE_MIN)
-    errors.message = `Please describe what you need in at least ${MESSAGE_MIN} characters.`
-  else if (trimmed.length > MESSAGE_MAX)
-    errors.message = `Please keep it under ${MESSAGE_MAX} characters.`
-
-  if (budget === '') errors.budget = 'Please enter your total budget.'
-  else if (!Number.isInteger(budgetNumber)) errors.budget = 'Please enter a whole number of rupees.'
-  else if (budgetNumber < BUDGET_MIN || budgetNumber > BUDGET_MAX)
-    errors.budget = `Budget must be between ₹${BUDGET_MIN} and ₹${BUDGET_MAX.toLocaleString('en-IN')}.`
-
-  return errors
-}
-
+// The AI Beauty Advisor. The page is public; asking for recommendations needs a customer login.
+// OpenAI is only ever called by the backend (POST /api/ai/recommend-services).
 function AdvisorPage() {
-  const { services, status: servicesStatus } = useServices() // the real menu, for the preview
-  const [message, setMessage] = useState('')
-  const [budget, setBudget] = useState('')
+  const { user } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // After logging in (or coming back from booking) the form and results are restored from the
+  // page's history state — nothing is kept in localStorage.
+  const saved = location.state ?? {}
+  const [values, setValues] = useState(saved.advisorDraft ?? { requirements: '', budget: '' })
   const [errors, setErrors] = useState({})
-  const [status, setStatus] = useState('idle') // idle | loading | ready | error
-  const [result, setResult] = useState(null)
+  const [status, setStatus] = useState(saved.advisorResult ? 'ready' : 'idle') // idle | loading | ready | error
+  const [result, setResult] = useState(saved.advisorResult ?? null)
+  const [problem, setProblem] = useState(null) // from describeAdvisorError()
+  const isSubmitting = useRef(false) // blocks double submits even before React re-renders
   const resultsHeadingRef = useRef(null)
 
-  // Move keyboard/screen-reader focus to the results when they appear.
+  const isGuest = !user
+  const isAdmin = user?.role === 'admin'
+  // Where the login page should send the customer back to, with what they typed.
+  const loginState = { from: { pathname: '/advisor', search: '', state: { advisorDraft: values } } }
+
+  // Move keyboard/screen-reader focus to the results when new ones arrive.
   useEffect(() => {
     if (status === 'ready') resultsHeadingRef.current?.focus()
   }, [status])
 
-  function handleExampleSelect(example) {
-    setMessage(example.message)
-    setBudget(String(example.budget))
+  function handleChange(event) {
+    const { name, value } = event.target
+    setValues((current) => ({ ...current, [name]: value }))
+    setErrors((current) => ({ ...current, [name]: '' }))
+  }
+
+  function handleExample(example) {
+    setValues({ requirements: example.message, budget: String(example.budget) })
     setErrors({})
   }
 
   function handleSubmit(event) {
     event.preventDefault()
-    const newErrors = validateAdvisorForm({ message, budget })
+    const newErrors = validateAdvisorForm(values)
     setErrors(newErrors)
-    if (hasNoErrors(newErrors)) requestRecommendations()
+    if (!hasNoErrors(newErrors)) return
+
+    if (isGuest) {
+      navigate('/login', { state: loginState })
+      return
+    }
+    requestRecommendations()
   }
 
   async function requestRecommendations() {
-    if (servicesStatus !== 'ready') {
-      setStatus('error') // the menu could not be loaded, so there is nothing to suggest
-      return
-    }
+    if (isSubmitting.current) return
+    isSubmitting.current = true
     setStatus('loading')
+    setProblem(null)
+    const request = { requirements: values.requirements.trim(), budget: Number(values.budget) }
+
     try {
-      const response = await getPreviewRecommendations({
-        message: message.trim(),
-        budget: Number(budget),
-        services,
-      })
-      setResult(response)
+      const data = await recommendServices(request)
+      setResult(data)
       setStatus('ready')
-    } catch {
+      // Remember the result in this history entry, so "Back" from the booking page shows it again.
+      navigate('/advisor', { replace: true, state: { advisorDraft: values, advisorResult: data } })
+    } catch (error) {
+      const description = describeAdvisorError(error)
+      if (description.kind === 'fields') setErrors(description.fieldErrors)
+      setProblem(description)
       setStatus('error')
+    } finally {
+      isSubmitting.current = false
     }
   }
 
@@ -97,9 +102,14 @@ function AdvisorPage() {
     <>
       <title>AI Beauty Advisor — BookEase</title>
       <PageHeader
-        eyebrow="AI Beauty Advisor"
+        eyebrow={
+          <span className="inline-flex items-center gap-1.5">
+            <Sparkles className="size-4" aria-hidden="true" />
+            AI Beauty Advisor
+          </span>
+        }
         title="Find your perfect service"
-        description="Tell us about the occasion, what you would like and your total budget. We’ll suggest services from our menu that fit — you decide what to book."
+        description="Tell us about the occasion, what you would like and your total budget. Our AI suggests up to three services from our menu that fit — you decide what to book."
       >
         <ul className="mx-auto mt-8 flex max-w-3xl flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-stone-600">
           {FEATURES.map((feature) => (
@@ -113,57 +123,18 @@ function AdvisorPage() {
 
       <Container className="space-y-12 pb-16 sm:pb-24">
         <Card className="mx-auto max-w-3xl">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold text-stone-900">Describe what you need</h2>
-            <Badge tone="warning">Preview — not real AI yet</Badge>
-          </div>
-          <Alert tone="warning" title="Unfinished feature" className="mt-4">
-            The AI Beauty Advisor is still being built. For now, suggestions are a simulated preview
-            using simple keyword matching on our real service menu — they are not generated by AI.
-          </Alert>
-
-          <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-5">
-            <Textarea
-              id="requirements"
-              label="Your requirements"
-              required
-              maxLength={MESSAGE_MAX}
-              placeholder="E.g. I have a family wedding next week. My skin looks dull and I'd like my hair styled."
-              hint={`${message.length}/${MESSAGE_MAX} characters`}
-              value={message}
-              onChange={(event) => {
-                setMessage(event.target.value)
-                setErrors((current) => ({ ...current, message: '' }))
-              }}
-              error={errors.message}
-            />
-            <Input
-              id="budget"
-              type="number"
-              label="Total budget (₹)"
-              inputMode="numeric"
-              min={BUDGET_MIN}
-              max={BUDGET_MAX}
-              step="50"
-              placeholder="2500"
-              hint="The combined price of all suggestions will stay within this amount."
-              required
-              value={budget}
-              onChange={(event) => {
-                setBudget(event.target.value)
-                setErrors((current) => ({ ...current, budget: '' }))
-              }}
-              error={errors.budget}
-              className="sm:max-w-xs"
-            />
-
-            <ExampleRequests onSelect={handleExampleSelect} />
-
-            <Button type="submit" size="lg" className="w-full sm:w-auto" loading={status === 'loading'}>
-              {status !== 'loading' && <WandSparkles className="size-5" aria-hidden="true" />}
-              {status === 'loading' ? 'Finding services…' : 'Find my perfect service'}
-            </Button>
-          </form>
+          <h2 className="text-lg font-semibold text-stone-900">Describe what you need</h2>
+          <AdvisorForm
+            values={values}
+            errors={errors}
+            isLoading={status === 'loading'}
+            isGuest={isGuest}
+            isAdmin={isAdmin}
+            loginState={loginState}
+            onChange={handleChange}
+            onExample={handleExample}
+            onSubmit={handleSubmit}
+          />
         </Card>
 
         <div aria-live="polite">
@@ -174,19 +145,46 @@ function AdvisorPage() {
               description="Describe your needs and budget above, or start with one of the examples."
             />
           )}
-          {status === 'loading' && <LoadingState message="Finding services that suit you…" />}
-          {status === 'error' && (
-            <ErrorMessage
-              message="We couldn’t get recommendations right now. Please try again."
-              onRetry={requestRecommendations}
-            />
+          {status === 'loading' && <LoadingState message="Finding the best services for you…" />}
+          {status === 'error' && problem && problem.kind !== 'fields' && (
+            <AdvisorProblem problem={problem} loginState={loginState} onRetry={requestRecommendations} />
           )}
         </div>
-        {status === 'ready' && result && (
-          <RecommendationResults result={result} headingRef={resultsHeadingRef} />
-        )}
+        {status === 'ready' && result && <RecommendationResults result={result} headingRef={resultsHeadingRef} />}
       </Container>
     </>
+  )
+}
+
+// The message for a failed request, with the right next step.
+function AdvisorProblem({ problem, loginState, onRetry }) {
+  const tone = problem.kind === 'wait' ? 'warning' : 'error'
+  let action = null
+  if (problem.kind === 'login') {
+    action = (
+      <ButtonLink to="/login" state={loginState} size="sm">
+        <LogIn className="size-4" aria-hidden="true" />
+        Log in again
+      </ButtonLink>
+    )
+  } else if (problem.kind === 'retry') {
+    action = (
+      <Button size="sm" variant="secondary" onClick={onRetry}>
+        Try again
+      </Button>
+    )
+  } else if (problem.kind === 'unavailable') {
+    action = (
+      <ButtonLink to="/services" size="sm" variant="secondary">
+        Browse all services
+      </ButtonLink>
+    )
+  }
+
+  return (
+    <Alert tone={tone} title={problem.title} action={action} className="mx-auto max-w-3xl">
+      {problem.message}
+    </Alert>
   )
 }
 

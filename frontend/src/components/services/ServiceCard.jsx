@@ -4,7 +4,9 @@ import ImageWithFallback from '../ui/ImageWithFallback.jsx'
 import { formatDuration, formatINR } from '../../utils/format.js'
 
 // One service: image, name, description, price, duration and a Book Now button.
-function ServiceCard({ service, headingLevel = 'h3' }) {
+// Optional: `children` adds content under the description (the AI Advisor shows its reason
+// there) and `bookLabel` changes the button text.
+function ServiceCard({ service, headingLevel = 'h3', bookLabel = 'Book now', children }) {
   const Heading = headingLevel
 
   return (
@@ -21,9 +23,12 @@ function ServiceCard({ service, headingLevel = 'h3' }) {
 
       <div className="flex flex-1 flex-col p-5 sm:p-6">
         <Heading className="text-lg font-semibold text-stone-900">{service.name}</Heading>
-        <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-stone-600">
-          {service.description}
-        </p>
+        {service.description && (
+          <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-stone-600">
+            {service.description}
+          </p>
+        )}
+        {children}
 
         <div className="mt-auto flex items-end justify-between gap-4 pt-6">
           <div>
@@ -39,7 +44,7 @@ function ServiceCard({ service, headingLevel = 'h3' }) {
             to={`/book?serviceId=${encodeURIComponent(service.id)}`}
             aria-label={`Book ${service.name}`}
           >
-            Book now
+            {bookLabel}
           </ButtonLink>
         </div>
       </div>

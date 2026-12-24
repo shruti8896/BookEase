@@ -38,8 +38,6 @@ async function main() {
       return
     }
 
-    console.log(admin.ADMIN_PASSWORD)
-
     await User.create({
       name: admin.ADMIN_NAME,
       email: admin.ADMIN_EMAIL,
