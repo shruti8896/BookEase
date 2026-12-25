@@ -15,7 +15,10 @@ function getApiBaseUrl() {
 export const apiClient = axios.create({
   baseURL: getApiBaseUrl(),
   withCredentials: true, // send the HTTP-only login cookie (the browser handles it; JS never sees it)
-  timeout: 15000,
+  // 70 s: the free Render backend sleeps when idle and needs about a minute to wake up, and an
+  // AI Advisor request can take up to ~40 s (OpenAI timeout + one retry). Vercel's proxy waits 120 s.
+  // A server that is really down still fails at once (connection refused / 502), not after 70 s.
+  timeout: 70000,
   headers: { 'Content-Type': 'application/json' },
 })
 

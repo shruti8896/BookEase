@@ -14,6 +14,7 @@ BookEase is a beginner-friendly, full-stack appointment booking website for **on
 | [ARCHITECTURE.md](ARCHITECTURE.md) | You are writing or changing code (structure, models, APIs, auth, AI, deploy) |
 | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | You start a task — find the current phase and its checks |
 | [SECURITY.md](SECURITY.md) | Always — these rules are mandatory |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Deploying to Vercel + Render + Atlas (done manually by the user) |
 | [STYLE.md](STYLE.md) | You build or change anything visible in the frontend |
 
 **Precedence:** if documents disagree, this order wins:

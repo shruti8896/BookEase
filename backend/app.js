@@ -4,6 +4,7 @@ import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import { env } from './config/env.js'
 import apiRoutes from './routes/index.js'
+import healthRoutes from './routes/healthRoutes.js'
 import { apiLimiter } from './middleware/rateLimiter.js'
 import { checkOrigin } from './middleware/checkOrigin.js'
 import { notFound } from './middleware/notFound.js'
@@ -12,9 +13,13 @@ import { errorHandler } from './middleware/errorHandler.js'
 // Builds the Express app (without starting it). server.js starts it.
 export const app = express()
 
-// On Render the app sits behind a proxy; this makes req.ip and secure cookies work correctly.
-if (env.isProduction) {
-  app.set('trust proxy', 1)
+// Proxies in front of the API (Render = 1; Vercel's /api rewrite in front of Render may add another).
+// Express skips that many proxy hops to find the visitor's real IP, which the rate limits rely on.
+// Too low → every visitor shares the proxy's IP (one person's failed logins block everyone).
+// Too high → visitors could fake their IP. Check it after deploying (IMPLEMENTATION_PLAN Phase 16).
+const trustProxyHops = env.TRUST_PROXY_HOPS ?? (env.isProduction ? 1 : 0)
+if (trustProxyHops > 0) {
+  app.set('trust proxy', trustProxyHops)
 }
 
 // --- Global middleware (order matters) ---
@@ -29,6 +34,10 @@ app.use(express.json({ limit: '10kb' })) // parse JSON bodies; reject anything l
 app.use(cookieParser()) // makes cookies available as req.cookies
 
 // --- Routes ---
+// Health check first, WITHOUT the rate limit: Render calls it regularly, and a 429 there would make
+// Render think the service is broken. It only reads status, so it needs no limit or CSRF check.
+app.use('/api/health', healthRoutes)
+
 // checkOrigin blocks data-changing requests from other websites (CSRF), see the file.
 app.use('/api', apiLimiter, checkOrigin, apiRoutes)
 

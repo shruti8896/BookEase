@@ -28,10 +28,11 @@ const envSchema = z.object({
     .trim()
     .min(1, 'MONGODB_URI is missing. Add your MongoDB connection string to backend/.env'),
 
-  // Exact frontend origin for CORS, e.g. http://localhost:5173 (no trailing slash).
+  // Exact frontend origin for CORS and the CSRF check, e.g. http://localhost:5173 or
+  // https://bookease.vercel.app. Reduced to its origin, so a trailing "/" or a path is ignored.
   FRONTEND_URL: z
     .url('FRONTEND_URL must be a full URL such as http://localhost:5173')
-    .transform((url) => url.replace(/\/+$/, '')),
+    .transform((url) => new URL(url).origin),
 
   // Signs login tokens. Required: login cannot work without it.
   JWT_SECRET: z
@@ -42,9 +43,26 @@ const envSchema = z.object({
   // Needed later (AI phase) — optional at startup.
   OPENAI_API_KEY: optionalText,
   OPENAI_MODEL: optionalText,
+
+  // How many proxies sit in front of the API (used to find each visitor's real IP address for
+  // rate limiting). Empty = default: 1 in production (Render), 0 locally. See .env.example.
+  TRUST_PROXY_HOPS: optionalText
+    .refine((value) => value === undefined || /^[0-3]$/.test(value), 'TRUST_PROXY_HOPS must be 0, 1, 2 or 3')
+    .transform((value) => (value === undefined ? undefined : Number(value))),
 })
 
-const result = envSchema.safeParse(process.env)
+// Browsers send "Origin: https://…" from the live site, so a production FRONTEND_URL must be https —
+// otherwise every login and booking would be refused as "unexpected origin".
+// (http://localhost stays allowed for trying NODE_ENV=production on your own computer.)
+const productionEnvSchema = envSchema.refine(
+  (values) =>
+    values.NODE_ENV !== 'production' ||
+    values.FRONTEND_URL.startsWith('https://') ||
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(values.FRONTEND_URL),
+  { message: 'In production FRONTEND_URL must start with https:// (your Vercel URL)', path: ['FRONTEND_URL'] },
+)
+
+const result = productionEnvSchema.safeParse(process.env)
 
 if (!result.success) {
   // Print only variable NAMES and what is wrong — never the values.

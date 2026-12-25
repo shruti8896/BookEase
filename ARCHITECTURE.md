@@ -500,15 +500,18 @@ and phone are **never** sent to OpenAI. The AI has no access to booking function
 | Part | Host | Settings |
 |---|---|---|
 | Frontend | Vercel (free Hobby) | Root `frontend/`, build `npm run build`, output `dist`, `vercel.json` rewrites `/api/:path*` → Render URL and everything else → `/index.html` |
-| Backend | Render Web Service (free) | Root `backend/`, build `npm ci`, start `npm start`, health check `/api/health`, env vars set in dashboard |
+| Backend | Render Web Service (free) | Root `backend/`, Node 24.x (`engines`), build `npm ci --omit=dev`, start `npm start`, `PORT` from Render, health check `/api/health` (not rate-limited), env vars set in dashboard |
 | Database | MongoDB Atlas (free M0) | Separate `bookease_dev` and `bookease_prod` databases; DB user with least privilege |
 
 Backend production settings:
-- `app.set("trust proxy", 1)` (behind Render's proxy).
+- `trust proxy` = `TRUST_PROXY_HOPS` (optional; default 1 in production for Render's proxy, 0 locally). Behind
+  Vercel's `/api` rewrite it is probably 2 — confirm with the check in IMPLEMENTATION_PLAN.md Phase 16.
 - `NODE_ENV=production` → cookies `Secure`, generic error messages, no stack traces.
-- `FRONTEND_URL` = the Vercel URL (used by CORS and `checkOrigin`).
-- Render free tier sleeps when idle; the first request can take 30–60 s — frontend shows a friendly
-  loading message.
+- `FRONTEND_URL` = the Vercel URL (used by CORS and `checkOrigin`); reduced to its origin, and must be
+  `https://` in production (http://localhost allowed for local testing).
+- Frontend: `VITE_API_URL=/api` on Vercel. Axios timeout 70 s: Render free sleeps when idle (~1 min to wake)
+  and an AI request can take ~40 s; Vercel's proxy waits up to 120 s. Pages show loading states meanwhile.
+- Step-by-step instructions: [DEPLOYMENT.md](DEPLOYMENT.md).
 
 Deployment is always done **manually by the user**. The AI assistant only prepares config files and
 instructions and never creates paid resources.
@@ -526,7 +529,8 @@ OPENAI_API_KEY=
 OPENAI_MODEL=
 ```
 Also `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (read only by `npm run create-admin` / `npm run update-admin`) and the
-optional `MONGODB_TEST_URI` (separate test database for `npm test`; name must contain `test`).
+optional `MONGODB_TEST_URI` (separate test database for `npm test`; name must contain `test`) and the optional
+`TRUST_PROXY_HOPS` (number of proxies in front of the API, 0–3; empty = default, see the deployment section).
 Loaded with `dotenv` and checked by `config/env.js` (Zod). Required at startup: `MONGODB_URI`,
 `FRONTEND_URL` and `JWT_SECRET` (at least 32 characters). `OPENAI_API_KEY` and `OPENAI_MODEL` stay optional:
 without them only AI requests fail (503, see §7). The token lifetime (7 days) is the constant `JWT_EXPIRES_IN` in `backend/constants.js`.

@@ -115,7 +115,9 @@ They override every other document. If a task would break a rule, stop and ask t
 - `checkOrigin` middleware rejects non-GET requests whose `Origin` does not match `FRONTEND_URL` or
   that say `Sec-Fetch-Site: cross-site` (CSRF), and request bodies that are not JSON (415).
 - GET requests never change data.
-- `app.disable("x-powered-by")` (helmet does this) and `app.set("trust proxy", 1)` in production.
+- `app.disable("x-powered-by")` (helmet does this). `trust proxy` comes from `TRUST_PROXY_HOPS` (default 1 in
+  production): it must equal the real number of proxies — too low makes all visitors share one rate limit,
+  too high lets visitors fake their IP.
 - Frontend: never use `dangerouslySetInnerHTML`. Render all user and AI text as plain text (React
   escapes it). Do not build URLs from untrusted input except via `encodeURIComponent`.
 
